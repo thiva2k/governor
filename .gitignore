@@ -1,4 +1,5 @@
 .worktrees/
+.superpowers/sdd/
 node_modules/
 .next/
 coverage/
@@ -11,4 +12,3 @@ test-results/
 .env.test.local
 .env.production.local
 !.env.example
-
