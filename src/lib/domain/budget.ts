@@ -10,12 +10,7 @@ const posting = z.object({ id: z.string().min(1), userId: id, categoryId: id.nul
 const trustedSchema = z.object({ budget: z.object({ id, userId: id, categoryId: id, limitAmount: money, isArchived: z.boolean() }).strict(), period: z.object({ id, budgetId: id, startDate: z.iso.date(), endDate: z.iso.date(), limitAmount: money }).strict(), postings: z.array(posting) }).strict();
 export interface BudgetSummary { readonly spent: string; readonly remaining: string; readonly overage: string; readonly percentage: string }
 
-export function calculateBudgetSummary(untrustedRequest: unknown, trustedSnapshot?: unknown): BudgetSummary {
-  if (trustedSnapshot === undefined && typeof untrustedRequest === "object" && untrustedRequest !== null) {
-    const legacy = untrustedRequest as { userId: string; requestedCategoryId: string; budget: { id: string }; period: unknown; postings: unknown };
-    const postings = Array.isArray(legacy.postings) ? legacy.postings.map((item) => typeof item === "object" && item !== null ? { ...item, direction: "CREDIT" } : item) : legacy.postings;
-    return calculateBudgetSummary({ userId: legacy.userId, budgetId: legacy.budget.id, requestedCategoryId: legacy.requestedCategoryId }, { budget: legacy.budget, period: legacy.period, postings });
-  }
+export function calculateBudgetSummary(untrustedRequest: unknown, trustedSnapshot: unknown): BudgetSummary {
   const request = requestSchema.parse(untrustedRequest); const snapshot = trustedSchema.parse(trustedSnapshot);
   if (request.budgetId !== snapshot.budget.id) throw new RangeError("budget identity is invalid");
   if (request.userId !== snapshot.budget.userId) throw new RangeError("budget owner scope is invalid");

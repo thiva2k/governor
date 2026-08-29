@@ -37,17 +37,13 @@ export function createRecurringTransitionCommand(input: unknown) {
   const payload = Object.freeze({ previousState: command.occurrence.state, nextState: next.state, expectedVersion: command.expectedVersion, nextVersion: next.version, ...(payment === null ? {} : payment) });
   return Object.freeze({
     occurrence: { aggregate: "recurring_occurrence" as const, id: command.occurrence.id, recurringExpenseId: command.expense.id, owner: { relation: "RecurringExpense.userId" as const, userId: command.userId }, expectedState: command.occurrence.state, nextState: next.state, expectedVersion: command.expectedVersion, nextVersion: next.version, ...(payment === null ? {} : payment) },
-    ...(payment === null ? {} : { posting: { operation: "CREATE" as const, recurringOccurrenceId: command.occurrence.id, amount: command.paymentAmount!, kind: "RECURRING_PAYMENT" as const } }),
+    ...(payment === null ? {} : { paymentEffect: { amount: command.paymentAmount!, recurringOccurrenceId: command.occurrence.id, residual: payment.residual } }),
     audit: audit(command.userId, command.occurrence.id, "recurring.occurrence_transitioned", payload),
     outbox: outbox(command.userId, command.occurrence.id, "recurring.occurrence_transitioned", command.idempotencyKey, command.occurrence.state, command.occurrence.dueDate, payload),
   });
 }
 
 export function createMonthlyGenerationCommand(input: unknown) {
-  if (typeof input === "object" && input !== null && "expense" in input) {
-    const legacy = input as { userId: string; idempotencyKey: string; localMonth: string; expense: { id: string } };
-    return createMonthlyGenerationCommand({ userId: legacy.userId, idempotencyKey: legacy.idempotencyKey, occurrenceId: legacy.expense.id, localMonth: legacy.localMonth, snapshot: { expense: legacy.expense as never, existingOccurrenceCount: 0, existingOccurrenceDueDates: [] } });
-  }
   const command = z.object({ userId: id, idempotencyKey: key, occurrenceId: id, localMonth: z.iso.date(), snapshot: z.object({ expense: expenseSchema, existingOccurrenceCount: z.number().int().nonnegative(), existingOccurrenceDueDates: z.array(z.iso.date()) }).strict() }).strict().parse(input);
   const localMonth = LocalDate.parse(command.localMonth).toString();
   if (!localMonth.endsWith("-01")) throw new RangeError("Recurring monthly generation requires the first local calendar day");
