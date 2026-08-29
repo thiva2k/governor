@@ -59,9 +59,9 @@ describe("bank transaction dedupe", () => {
 
     expect(dedupeTransactions([duplicate, conflict, earlier, otherAccount]).map(({ key, status, transaction }) => ({ key, status, occurredAt: transaction.occurredAt }))).toEqual([
       { key: transactionDedupeKey(earlier), status: "NEW", occurredAt: earlier.occurredAt },
-      { key: transactionDedupeKey(otherAccount), status: "NEW", occurredAt: otherAccount.occurredAt },
       { key: transactionDedupeKey(duplicate), status: "DUPLICATE", occurredAt: duplicate.occurredAt },
       { key: transactionDedupeKey(conflict), status: "CONFLICT", occurredAt: conflict.occurredAt },
+      { key: transactionDedupeKey(otherAccount), status: "NEW", occurredAt: otherAccount.occurredAt },
     ]);
   });
 });
