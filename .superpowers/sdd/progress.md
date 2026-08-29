@@ -99,3 +99,11 @@ Plan: `docs/superpowers/plans/2026-08-28-governor-mvp.md`
 - Merged gates passed: 151 unit tests, 17 live PostgreSQL integration tests plus 1 intentional skip, all three migrations, typecheck, Prisma validation, lint with zero errors, and production webpack build.
 - Delivery invariants: one routine notification per local date, critical-event exemption, expected-state/version CAS, stale callback NOOPs, bounded retries/dead letter, no credential payload leakage, explicit user-gesture permission UX, durable owner-scoped subscriptions, and factual in-app fallback.
 - Task 12 is in final review; Task 15 PWA implementation is active.
+
+## 2026-08-29 Task 12 accepted
+
+- TDD/report corrections culminated in `6ab4512`, `7146024`, and `69de19f`; integrated by merge `e8bf183ed89314b635dcc694a50e9a75fd2a54bf`.
+- Independent Terra final review: APPROVED after seed-policy compatibility, explicit request/trusted-snapshot CAS, exact terminal analytics, trusted check-in clocks, schema-safe UUID/default handling, and scheduled configurable decision-timeout corrections.
+- Merged gates passed: 165 unit tests, 24 live PostgreSQL integration tests plus 1 intentional skip, all four migrations, seed twice, typecheck, Prisma validation, lint with zero errors, and production webpack build.
+- Behavioral invariants: conscious optional cooldown, configurable amount tiers/extension limits/decision windows, stale callback rejection, no terminal rescheduling, exact avoided-money metrics, and one factual owner/date-scoped evening check-in using Asia/Colombo time.
+- Task 15 PWA shell is entering review; Task 14 bank abstraction is staged next.
