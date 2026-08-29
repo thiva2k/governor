@@ -12,7 +12,8 @@
     "test:integration:db": "prisma migrate deploy && prisma migrate status && prisma db seed && prisma db seed && tsx tests/integration/schema-postgres.ts",
     "test:components": "vitest run tests/components --config vitest.components.config.ts",
     "test:e2e": "playwright test",
-    "build": "next build"
+    "build": "next build",
+    "vercel-build": "prisma generate && prisma migrate deploy && next build --webpack"
   },
   "dependencies": {
     "@prisma/adapter-pg": "7.10.0",

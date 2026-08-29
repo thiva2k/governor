@@ -53,7 +53,7 @@ export function createImportRowDecisionCommand(input: unknown) {
     ...(command.decision === "replace" ? { amendment: { operation: "CREATE_REVERSAL_AND_REPLACEMENT" as const } } : {}),
     ...(command.decision === "merge_metadata" ? { metadataMerge: { operation: "CAS" as const, fields: ["merchant", "description"] as const } } : {}),
     audit: { userId: command.userId, entityType: "ImportRow", entityId: command.row.id, action: "import.conflict_decided", data: { decision: command.decision, expectedVersion: command.expectedVersion, nextVersion: command.expectedVersion + 1, occurredAt: command.occurredAt } },
-    outbox: { userId: command.userId, type: "import.conflict_decided", aggregateType: "ImportRow", aggregateId: command.row.id, expectedState: "CONFLICT", idempotencyKey: command.idempotencyKey, payload: { decision: command.decision, occurredAt: command.occurredAt }, idempotency: { uniqueConstraint: "OutboxEvent.idempotencyKey" as const, key: command.idempotencyKey } },
+    outbox: { userId: command.userId, type: "import.conflict_decided", aggregateType: "ImportRow", aggregateId: command.row.id, expectedState: "CONFLICT", idempotencyKey: command.idempotencyKey, payload: { decision: command.decision, expectedVersion: command.expectedVersion, occurredAt: command.occurredAt }, idempotency: { uniqueConstraint: "OutboxEvent.idempotencyKey" as const, key: command.idempotencyKey } },
   });
 }
 
