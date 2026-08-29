@@ -42,7 +42,7 @@ Implemented the PostgreSQL/Prisma persistence contract, initial migration, deter
 
 ## Commit and author
 
-- Pending final commit at report creation; author configured and verified as `thiva2k <178917250+thiva2k@users.noreply.github.com>`.
+- `e847443189c1f6ca96a7f209ffc1263ed6f7e65b` (`feat: add governor persistence contract`); author verified as `thiva2k <178917250+thiva2k@users.noreply.github.com>`.
 
 ## Concerns
 
