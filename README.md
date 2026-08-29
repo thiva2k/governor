@@ -7,7 +7,7 @@ Governor is a private, iPhone-first financial control room. It records financial
 Requirements: Node.js 22+, pnpm 10+, and PostgreSQL 16+.
 
 1. Copy `.env.example` to `.env` and replace every placeholder.
-2. Create an empty PostgreSQL database and set `DATABASE_URL` to it.
+2. Create an empty PostgreSQL database and set `DATABASE_URL` to it. For `prisma migrate diff`, optionally set `SHADOW_DATABASE_URL` to a separate disposable database; never reuse `DATABASE_URL` for the shadow database.
 3. Install locked dependencies: `pnpm install --frozen-lockfile`.
 4. Generate the client and deploy schema: `pnpm exec prisma generate && pnpm exec prisma migrate deploy`.
 5. Seed the local database explicitly once: `pnpm exec prisma db seed`. The seed is retry-safe, but it is never part of a deployment build.

@@ -51,7 +51,7 @@ export interface ProtectedSavingsVisibilityRequest {
   readonly idempotencyKey: string;
 }
 
-function serialize(row: { id: string; version: number; monthlyIncome: { toFixed: (digits: number) => string }; safetyBuffer: { toFixed: (digits: number) => string }; emergencyThreshold: { toFixed: (digits: number) => string }; emergencyMode: SettingsViewModel["emergencyMode"]; protectedSavingsHidden: boolean; cooldownRules: unknown; notificationPreferences: unknown }): SettingsViewModel {
+function serialize(row: { id: string; version: number; monthlyIncome: { toFixed: (digits: number) => string }; safetyBuffer: { toFixed: (digits: number) => string }; emergencyThreshold: { toFixed: (digits: number) => string }; emergencyMode: SettingsViewModel["emergencyMode"]; protectedSavingsHidden: boolean; cooldownRules: unknown; notificationPreferences?: unknown }): SettingsViewModel {
   return Object.freeze({
     id: row.id,
     version: row.version,
@@ -61,7 +61,7 @@ function serialize(row: { id: string; version: number; monthlyIncome: { toFixed:
     emergencyMode: row.emergencyMode,
     protectedSavingsHidden: row.protectedSavingsHidden,
     cooldownRules: row.cooldownRules,
-    notificationPreferences: row.notificationPreferences,
+    notificationPreferences: row.notificationPreferences ?? {},
   });
 }
 

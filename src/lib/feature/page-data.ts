@@ -41,7 +41,10 @@ export async function getBudgetPageData(userId: string, now = new Date()) {
     rows.push(posting.amount.toFixed(2));
     totals.set(posting.category.name, rows);
   }
-  return Object.freeze(budgets.map((budget) => Object.freeze({ id: budget.id, name: budget.category.name, limitAmount: budget.limitAmount.toFixed(2), version: budget.version, spentAmount: sum(totals.get(budget.category.name) ?? []), priority: budget.category.name === "Food Delivery" })));
+  return Object.freeze(budgets.map((budget) => {
+    const version = (budget as { readonly version?: unknown }).version;
+    return Object.freeze({ id: budget.id, name: budget.category.name, limitAmount: budget.limitAmount.toFixed(2), version: typeof version === "number" ? version : 0, spentAmount: sum(totals.get(budget.category.name) ?? []), priority: budget.category.name === "Food Delivery" });
+  }));
 }
 
 export async function getGoalPageData(userId: string) {

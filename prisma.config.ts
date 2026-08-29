@@ -8,6 +8,9 @@ export default defineConfig({
     seed: "tsx prisma/seed.ts",
   },
   datasource: process.env.DATABASE_URL
-    ? { url: process.env.DATABASE_URL }
+    ? {
+      url: process.env.DATABASE_URL,
+      ...(process.env.SHADOW_DATABASE_URL === undefined ? {} : { shadowDatabaseUrl: process.env.SHADOW_DATABASE_URL }),
+    }
     : undefined,
 });
