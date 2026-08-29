@@ -1,0 +1,114 @@
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("server-only", () => ({}));
+vi.mock("../../../../src/lib/policy/server-action-auth.ts", () => ({
+  authorizeSessionOwner: vi.fn(),
+}));
+
+import {
+  confirmPaydayAllocationsAction,
+  createImpulseAction,
+  proposePaydayAction,
+  recordRecurringOccurrenceAction,
+  submitDailyCheckinAction,
+  updateBudgetLimitAction,
+} from "../../../../src/app/(app)/workflows/actions";
+import { createWorkflowMutationService } from "../../../../src/lib/workflows/workflow-mutation-service";
+
+const owner = "11111111-2222-4333-8444-aaaaaaaaaaaa";
+const ids = {
+  budget: "22222222-2222-4222-8222-bbbbbbbbbbbb",
+  impulse: "33333333-3333-4333-8333-cccccccccccc",
+  category: "44444444-4444-4444-8444-dddddddddddd",
+  goal: "55555555-5555-4555-8555-eeeeeeeeeeee",
+  milestone: "66666666-6666-4666-8666-ffffffffffff",
+  cycle: "77777777-7777-4777-8777-aaaaaaaaaaaa",
+  occurrence: "88888888-8888-4888-8888-bbbbbbbbbbbb",
+} as const;
+
+function formData(entries: Record<string, string>): FormData {
+  const data = new FormData();
+  for (const [key, value] of Object.entries(entries)) data.set(key, value);
+  return data;
+}
+
+describe("Task 16 financial workflow actions", () => {
+  it("fails closed before an adapter is reached when a form has no authenticated owner", async () => {
+    const workflows = { updateBudgetLimit: vi.fn() };
+
+    await expect(
+      updateBudgetLimitAction(
+        formData({ budgetId: ids.budget, limitAmount: "2500.00", idempotencyKey: "budget-limit-1" }),
+        { authOwner: async () => null, workflows },
+      ),
+    ).rejects.toMatchObject({ status: 401, code: "UNAUTHENTICATED" });
+    expect(workflows.updateBudgetLimit).not.toHaveBeenCalled();
+  });
+
+  it("rejects malformed user input before an impulse or daily check-in write", async () => {
+    const workflows = { createImpulse: vi.fn(), submitDailyCheckin: vi.fn() };
+    const deps = { authOwner: async () => owner, workflows, revalidate: vi.fn() };
+
+    await expect(
+      createImpulseAction(
+        formData({ item: "Headphones", amount: "2500", reason: "Replacement", categoryId: ids.category, cooldownChoice: "WAIT", idempotencyKey: "impulse-1" }),
+        deps,
+      ),
+    ).rejects.toMatchObject({ status: 422, code: "INVALID_INPUT" });
+    await expect(
+      submitDailyCheckinAction(formData({ followedPlan: "NO", idempotencyKey: "checkin-1" }), deps),
+    ).rejects.toMatchObject({ status: 422, code: "INVALID_INPUT" });
+    expect(workflows.createImpulse).not.toHaveBeenCalled();
+    expect(workflows.submitDailyCheckin).not.toHaveBeenCalled();
+  });
+
+  it("maps a stale occurrence CAS to a factual conflict", async () => {
+    const workflows = { recordRecurringOccurrence: vi.fn().mockRejectedValue(new RangeError("stale occurrence")) };
+
+    await expect(
+      recordRecurringOccurrenceAction(
+        formData({ occurrenceId: ids.occurrence, expectedVersion: "4", event: "record_paid", paymentAmount: "1200.00", idempotencyKey: "occurrence-4" }),
+        { authOwner: async () => owner, workflows },
+      ),
+    ).rejects.toMatchObject({ status: 409, code: "VERSION_MISMATCH" });
+  });
+
+  it("passes only the authenticated owner, explicit confirmation fields, and idempotency keys to every supported workflow", async () => {
+    const workflows = {
+      proposePayday: vi.fn().mockResolvedValue("APPLIED"),
+      confirmPaydayAllocations: vi.fn().mockResolvedValue("APPLIED"),
+      submitDailyCheckin: vi.fn().mockResolvedValue("IDEMPOTENT"),
+    };
+    const deps = { authOwner: async () => owner, workflows, revalidate: vi.fn() };
+
+    await proposePaydayAction(
+      formData({ incomeAmount: "80000.00", paydayDate: "2026-08-29", endDate: "2026-09-28", idempotencyKey: "payday-proposal-1" }),
+      deps,
+    );
+    await confirmPaydayAllocationsAction(
+      formData({ cycleId: ids.cycle, expectedVersion: "2", allocationName: "Rent", allocationAmount: "30000.00", isReserved: "true", idempotencyKey: "payday-confirm-1" }),
+      deps,
+    );
+    await submitDailyCheckinAction(
+      formData({ followedPlan: "NO", reason: "UNEXPECTED_EXPENSE", notes: "Repair", idempotencyKey: "checkin-idempotent" }),
+      deps,
+    );
+
+    expect(workflows.proposePayday).toHaveBeenCalledWith(expect.objectContaining({ userId: owner, idempotencyKey: "payday-proposal-1" }));
+    expect(workflows.confirmPaydayAllocations).toHaveBeenCalledWith(expect.objectContaining({ userId: owner, idempotencyKey: "payday-confirm-1", allocations: [expect.objectContaining({ name: "Rent", amount: "30000.00", isReserved: true })] }));
+    expect(workflows.submitDailyCheckin).toHaveBeenCalledWith(expect.objectContaining({ userId: owner, idempotencyKey: "checkin-idempotent", followedPlan: false, reason: "UNEXPECTED_EXPENSE" }));
+  });
+
+  it("treats an existing outbox idempotency key as a no-op before changing a budget limit", async () => {
+    const tx = {
+      outboxEvent: { findUnique: vi.fn().mockResolvedValue({ id: "existing" }), create: vi.fn() },
+      budget: { updateMany: vi.fn() },
+      auditLog: { create: vi.fn() },
+    };
+    const service = createWorkflowMutationService({ $transaction: async (callback: (value: typeof tx) => unknown) => callback(tx) } as never);
+
+    await expect(service.updateBudgetLimit({ userId: owner, budgetId: ids.budget, limitAmount: "2500.00", idempotencyKey: "budget-limit-duplicate" })).resolves.toBe("IDEMPOTENT");
+    expect(tx.budget.updateMany).not.toHaveBeenCalled();
+    expect(tx.auditLog.create).not.toHaveBeenCalled();
+  });
+});
