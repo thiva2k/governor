@@ -2,6 +2,8 @@ import { MoneyValue } from "./money";
 
 export const IMPULSE_STATES = ["CREATED", "PENDING", "EXTENDED", "DECISION", "BOUGHT", "SKIPPED", "EXPIRED"] as const;
 export type ImpulseState = (typeof IMPULSE_STATES)[number];
+export const IMPULSE_INTENTS = ["NEED", "WANT", "NOT_SURE"] as const;
+export type ImpulseIntent = (typeof IMPULSE_INTENTS)[number];
 export const IMPULSE_EVENTS = ["enter_wait", "skip_wait", "due_reached", "buy", "skip", "extend_wait", "decision_timeout"] as const;
 export type ImpulseEvent = (typeof IMPULSE_EVENTS)[number];
 

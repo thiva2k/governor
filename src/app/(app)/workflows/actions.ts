@@ -18,7 +18,7 @@ const idempotencyKey = z.string().trim().min(1).max(200).regex(/^[A-Za-z0-9:_-]+
 const version = z.coerce.number().int().nonnegative();
 
 const budgetSchema = z.object({ budgetId: id, limitAmount: money, expectedVersion: version, idempotencyKey }).strict();
-const impulseCreateSchema = z.object({ item: z.string().trim().min(1).max(200), amount: money, reason: z.string().trim().min(1).max(1000), categoryId: id, cooldownChoice: z.enum(["WAIT", "DECIDE_NOW"]), idempotencyKey }).strict();
+const impulseCreateSchema = z.object({ item: z.string().trim().min(1).max(200), amount: money, reason: z.string().trim().min(1).max(1000), intent: z.enum(["NEED", "WANT", "NOT_SURE"]), categoryId: id, cooldownChoice: z.enum(["WAIT", "DECIDE_NOW"]), idempotencyKey }).strict();
 const impulseDecisionSchema = z.object({ impulseId: id, expectedState: z.enum(["DECISION"]), expectedVersion: version, action: z.enum(["buy", "skip", "extend_wait"]), idempotencyKey }).strict();
 const milestoneSchema = z.object({ goalId: id, milestoneId: id, expectedGoalVersion: version, expectedMilestoneVersion: version, idempotencyKey }).strict();
 const paydayProposalSchema = z.object({ incomeAmount: money, paydayDate: z.iso.date(), endDate: z.iso.date(), idempotencyKey }).strict().refine((value) => value.endDate >= value.paydayDate, { message: "payday range is invalid" });
@@ -120,7 +120,7 @@ export async function createImpulseAction(formData: FormData, deps: WorkflowActi
   const input = parse(impulseCreateSchema, formData);
   const apply = service(deps).createImpulse;
   if (apply === undefined) throw new Error("impulse workflow adapter is unavailable");
-  await execute(() => apply({ userId: ownerId, id: randomUUID(), item: input.item, amount: input.amount, reason: input.reason, categoryId: input.categoryId, skipOptionalCooldown: input.cooldownChoice === "DECIDE_NOW", idempotencyKey: input.idempotencyKey, now: now(deps) }));
+  await execute(() => apply({ userId: ownerId, id: randomUUID(), item: input.item, amount: input.amount, reason: input.reason, intent: input.intent, categoryId: input.categoryId, skipOptionalCooldown: input.cooldownChoice === "DECIDE_NOW", idempotencyKey: input.idempotencyKey, now: now(deps) }));
   revalidate(deps, "/impulse", "/dashboard");
 }
 

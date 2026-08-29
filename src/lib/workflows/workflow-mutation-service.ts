@@ -29,6 +29,7 @@ export interface CreateImpulseInput {
   readonly item: string;
   readonly amount: string;
   readonly reason: string;
+  readonly intent: "NEED" | "WANT" | "NOT_SURE";
   readonly categoryId: string;
   readonly skipOptionalCooldown: boolean;
   readonly idempotencyKey: string;
@@ -209,7 +210,7 @@ export function createWorkflowMutationService(prisma = getPrisma()): WorkflowMut
         const policy = parseImpulseCooldownPolicy({ ownerId: input.userId, version: settings.version, cooldownRules: settings.cooldownRules });
         const command = createImpulseWriteCommand(input, { ownerId: input.userId, policy, categoryIds: categories.map((category) => category.id) });
         if (command.impulse.operation !== "CREATE") throw new TypeError("Impulse create command was expected");
-        await tx.impulsePurchase.create({ data: { id: command.impulse.id, userId: input.userId, categoryId: command.impulse.categoryId, name: command.impulse.item, reason: command.impulse.reason, amount: command.impulse.amount, state: command.impulse.state, dueAt: new Date(command.impulse.dueAt), decisionExpiresAt: new Date(command.impulse.decisionExpiresAt), version: command.impulse.version, extensionCount: command.impulse.extensionCount, idempotencyKey: input.idempotencyKey } });
+        await tx.impulsePurchase.create({ data: { id: command.impulse.id, userId: input.userId, categoryId: command.impulse.categoryId, name: command.impulse.item, reason: command.impulse.reason, intent: command.impulse.intent, amount: command.impulse.amount, state: command.impulse.state, dueAt: new Date(command.impulse.dueAt), decisionExpiresAt: new Date(command.impulse.decisionExpiresAt), version: command.impulse.version, extensionCount: command.impulse.extensionCount, idempotencyKey: input.idempotencyKey } });
         await tx.auditLog.create({ data: { userId: command.audit.userId, entityType: command.audit.entityType, entityId: command.audit.entityId, action: command.audit.action, data: json(command.audit.data) } });
         await tx.outboxEvent.create({ data: { userId: command.outbox.userId, type: command.outbox.type, aggregateType: command.outbox.aggregateType, aggregateId: command.outbox.aggregateId, expectedState: command.outbox.expectedState, idempotencyKey: command.outbox.idempotencyKey, payload: json(command.outbox.payload) } });
         if (command.scheduledNotification !== undefined) await tx.outboxEvent.create({ data: { userId: input.userId, type: command.scheduledNotification.type, aggregateType: "ImpulsePurchase", aggregateId: input.id, expectedState: command.scheduledNotification.expectedState, dueAt: new Date(command.scheduledNotification.dueAt), idempotencyKey: command.scheduledNotification.idempotencyKey, payload: { expectedVersion: command.scheduledNotification.expectedVersion } } });

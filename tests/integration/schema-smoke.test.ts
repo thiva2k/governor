@@ -77,6 +77,7 @@ describe("Governor PostgreSQL schema contract", () => {
       "NotificationState",
       "OutboxState",
       "PaydayState",
+      "ImpulseIntent",
     ]) {
       expect(schema).toMatch(new RegExp(`enum\\s+${enumName}\\s+\\{`));
     }
@@ -85,6 +86,14 @@ describe("Governor PostgreSQL schema contract", () => {
     expect(schema).toContain("@@index([userId, state, dueAt])");
     expect(schema).toContain("@@index([state, dueDate])");
     expect(schema).toContain("@@unique([provider, providerAccountId])");
+  });
+
+  it("adds the audit intent field with a forward-only backfill default", () => {
+    const auditMigration = read("prisma/migrations/20260830_audit_behavior_forms/migration.sql");
+    expect(schema).toMatch(/intent\s+ImpulseIntent\s+@default\(NOT_SURE\)/);
+    expect(auditMigration).toContain('CREATE TYPE "ImpulseIntent" AS ENUM');
+    expect(auditMigration).toContain('ADD COLUMN "intent" "ImpulseIntent" NOT NULL DEFAULT \'NOT_SURE\'');
+    expect(auditMigration).toContain('ALTER COLUMN "intent" DROP DEFAULT');
   });
 
   it("uses authoritative SQL checks and partial uniques for high-value invariants", () => {

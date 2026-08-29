@@ -41,6 +41,7 @@ export function TransactionEntryForm({ accounts, categories, initialKind, action
     <label>{kind === "TRANSFER" ? "From account" : "Account"}<select aria-label={kind === "TRANSFER" ? "From account" : "Account"} name="accountId" required>{accounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}</select></label>
     {kind === "TRANSFER" ? <label>To account<select aria-label="To account" name="counterAccountId" required>{accounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}</select></label> : null}
     {kind === "EXPENSE" ? <label>Category<select name="categoryId"><option value="">Uncategorized</option>{categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</select></label> : null}
+    <label>Merchant<input maxLength={200} name="merchant" type="text" /></label>
     <label>Note<input maxLength={500} name="notes" type="text" /></label>
     <input name="idempotencyKey" type="hidden" value={idempotencyKey} />
     <button disabled={pending || accounts.length === 0} type="submit">{pending ? "Saving…" : `Save ${kind.toLowerCase()}`}</button>

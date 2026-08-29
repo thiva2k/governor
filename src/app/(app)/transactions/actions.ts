@@ -70,11 +70,11 @@ async function resolveSessionOwner(authOwner?: () => Promise<unknown>): Promise<
 }
 
 const manualTransactionSchema = z.object({
-  kind: z.enum(["EXPENSE", "INCOME", "TRANSFER"]), amount: z.string().regex(/^(?:0|[1-9]\d*)\.\d{2}$/), effectiveDate: z.iso.date(), accountId: z.string().uuid(), counterAccountId: z.string().uuid().optional(), categoryId: z.string().uuid().optional(), notes: z.string().trim().max(500).optional(), idempotencyKey: z.string().trim().min(1).max(160).regex(/^[A-Za-z0-9:_-]+$/),
+  kind: z.enum(["EXPENSE", "INCOME", "TRANSFER"]), amount: z.string().regex(/^(?:0|[1-9]\d*)\.\d{2}$/), effectiveDate: z.iso.date(), accountId: z.string().uuid(), counterAccountId: z.string().uuid().optional(), categoryId: z.string().uuid().optional(), merchant: z.string().trim().min(1).max(200).optional(), notes: z.string().trim().max(500).optional(), idempotencyKey: z.string().trim().min(1).max(160).regex(/^[A-Za-z0-9:_-]+$/),
 }).strict();
 
 function manualForm(formData: FormData) {
-  return manualTransactionSchema.safeParse({ kind: formData.get("kind"), amount: formData.get("amount"), effectiveDate: formData.get("effectiveDate"), accountId: formData.get("accountId"), counterAccountId: formData.get("counterAccountId") || undefined, categoryId: formData.get("categoryId") || undefined, notes: formData.get("notes") || undefined, idempotencyKey: formData.get("idempotencyKey") });
+  return manualTransactionSchema.safeParse({ kind: formData.get("kind"), amount: formData.get("amount"), effectiveDate: formData.get("effectiveDate"), accountId: formData.get("accountId"), counterAccountId: formData.get("counterAccountId") || undefined, categoryId: formData.get("categoryId") || undefined, merchant: formData.get("merchant") || undefined, notes: formData.get("notes") || undefined, idempotencyKey: formData.get("idempotencyKey") });
 }
 
 export async function createManualTransactionAction(formData: FormData, deps: ManualTransactionActionDeps = {}): Promise<{ readonly id: string; readonly duplicate: boolean }> {

@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { parsePositiveExactMoney, resolveCooldownForAmount, type ImpulseCooldownPolicy, type ImpulseEvent, type ImpulseState } from "../../domain/impulse";
+import { parsePositiveExactMoney, resolveCooldownForAmount, type ImpulseCooldownPolicy, type ImpulseEvent, type ImpulseIntent, type ImpulseState } from "../../domain/impulse";
 import { transitionImpulseState } from "./impulse-state-machine";
 
 const id = z.string().uuid();
@@ -8,13 +8,14 @@ const key = z.string().trim().min(1).max(200).regex(/^[A-Za-z0-9:_-]+$/);
 const instant = z.iso.datetime();
 const version = z.number().int().nonnegative();
 const state = z.enum(["CREATED", "PENDING", "EXTENDED", "DECISION", "BOUGHT", "SKIPPED", "EXPIRED"]);
+const intent = z.enum(["NEED", "WANT", "NOT_SURE"]);
 const action = z.enum(["due_reached", "buy", "skip", "extend_wait", "decision_timeout"]);
-const createSchema = z.object({ userId: id, id, item: z.string().trim().min(1).max(200), reason: z.string().trim().min(1).max(1_000), categoryId: id, amount: z.string(), skipOptionalCooldown: z.boolean().optional(), now: instant, idempotencyKey: key }).strict();
+const createSchema = z.object({ userId: id, id, item: z.string().trim().min(1).max(200), reason: z.string().trim().min(1).max(1_000), intent: intent.default("NOT_SURE"), categoryId: id, amount: z.string(), skipOptionalCooldown: z.boolean().optional(), now: instant, idempotencyKey: key }).strict();
 const transitionRequestSchema = z.object({ action, id, expectedState: state, expectedVersion: version, idempotencyKey: key }).strict();
 const trustedImpulseSchema = z.object({ id, userId: id, categoryId: id, state, amount: z.string(), version, extensionCount: version, dueAt: instant, decisionExpiresAt: instant.optional() }).strip();
 const trustedTransitionSchema = z.object({ ownerId: id, policy: z.unknown(), categoryIds: z.array(id), now: instant, impulse: trustedImpulseSchema }).strict();
 
-type CreateImpulse = { readonly operation: "CREATE"; readonly id: string; readonly userId: string; readonly categoryId: string; readonly state: ImpulseState; readonly amount: string; readonly version: 0; readonly extensionCount: 0; readonly dueAt: string; readonly decisionExpiresAt: string; readonly item: string; readonly reason: string };
+type CreateImpulse = { readonly operation: "CREATE"; readonly id: string; readonly userId: string; readonly categoryId: string; readonly intent: ImpulseIntent; readonly state: ImpulseState; readonly amount: string; readonly version: 0; readonly extensionCount: 0; readonly dueAt: string; readonly decisionExpiresAt: string; readonly item: string; readonly reason: string };
 type ImpulseCas = { readonly operation: "CAS"; readonly id: string; readonly userId: string; readonly expectedState: ImpulseState; readonly expectedVersion: number; readonly nextState: ImpulseState; readonly nextVersion: number; readonly patch: Readonly<Record<string, string | number>> };
 type DecisionTimeoutIntent = { readonly operation: "CREATE"; readonly type: "impulse.decision_timeout"; readonly dueAt: string; readonly expectedState: "DECISION"; readonly expectedVersion: number; readonly idempotencyKey: string; readonly data: { readonly userId: string; readonly type: "impulse.decision_timeout"; readonly aggregateType: "ImpulsePurchase"; readonly aggregateId: string; readonly state: "PENDING"; readonly expectedState: "DECISION"; readonly version: number; readonly dueAt: string; readonly idempotencyKey: string; readonly payload: { readonly state: "DECISION"; readonly version: number } } };
 
@@ -43,7 +44,7 @@ function createCommand(command: z.infer<typeof createSchema>, rawTrusted: unknow
   const nextState: "PENDING" | "DECISION" = cooldown.optional && command.skipOptionalCooldown ? "DECISION" : "PENDING";
   const dueAt = nextState === "PENDING" ? addMinutes(command.now, cooldown.waitMinutes) : command.now;
   const decisionExpiresAt = nextState === "DECISION" ? addMinutes(command.now, trusted.policy.decisionWindowMinutes) : dueAt;
-  const impulse: CreateImpulse = Object.freeze({ operation: "CREATE", id: command.id, userId: command.userId, categoryId: command.categoryId, state: nextState, amount, version: 0, extensionCount: 0, dueAt, decisionExpiresAt, item: command.item, reason: command.reason });
+  const impulse: CreateImpulse = Object.freeze({ operation: "CREATE", id: command.id, userId: command.userId, categoryId: command.categoryId, intent: command.intent, state: nextState, amount, version: 0, extensionCount: 0, dueAt, decisionExpiresAt, item: command.item, reason: command.reason });
   return resultForCreate(impulse, command.idempotencyKey);
 }
 

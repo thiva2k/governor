@@ -12,6 +12,7 @@ describe("TransactionEntryForm", () => {
     expect((screen.getByLabelText("Type") as HTMLSelectElement).value).toBe("TRANSFER");
     expect(screen.getByLabelText("From account")).not.toBeNull();
     expect(screen.getByLabelText("To account")).not.toBeNull();
+    expect(screen.getByLabelText("Merchant")).not.toBeNull();
     expect((screen.getByRole("button", { name: "Save transfer" }) as HTMLButtonElement).disabled).toBe(false);
   });
 

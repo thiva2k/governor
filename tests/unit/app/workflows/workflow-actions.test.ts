@@ -4,6 +4,7 @@ vi.mock("server-only", () => ({}));
 vi.mock("../../../../src/lib/policy/server-action-auth.ts", () => ({
   authorizeSessionOwner: vi.fn(),
 }));
+vi.mock("../../../../src/lib/prisma.ts", () => ({ getPrisma: vi.fn() }));
 
 import {
   confirmPaydayAllocationsAction,
@@ -62,6 +63,38 @@ describe("Task 16 financial workflow actions", () => {
     ).rejects.toMatchObject({ status: 422, code: "INVALID_INPUT" });
     expect(workflows.createImpulse).not.toHaveBeenCalled();
     expect(workflows.submitDailyCheckin).not.toHaveBeenCalled();
+  });
+
+  it("passes an explicit need, want, or not-sure impulse intent separately from category", async () => {
+    const workflows = { createImpulse: vi.fn().mockResolvedValue("APPLIED") };
+
+    await createImpulseAction(
+      formData({
+        item: "Desk lamp",
+        amount: "1200.00",
+        reason: "The old one broke",
+        categoryId: ids.category,
+        intent: "NEED",
+        cooldownChoice: "WAIT",
+        idempotencyKey: "impulse-intent-1",
+      }),
+      { authOwner: async () => owner, workflows, revalidate: vi.fn() },
+    );
+
+    expect(workflows.createImpulse).toHaveBeenCalledWith(expect.objectContaining({
+      categoryId: ids.category,
+      intent: "NEED",
+    }));
+  });
+
+  it("rejects an unknown impulse intent before the workflow adapter", async () => {
+    const workflows = { createImpulse: vi.fn() };
+
+    await expect(createImpulseAction(formData({
+      item: "Desk lamp", amount: "1200.00", reason: "The old one broke", categoryId: ids.category,
+      intent: "MAYBE", cooldownChoice: "WAIT", idempotencyKey: "impulse-intent-2",
+    }), { authOwner: async () => owner, workflows })).rejects.toMatchObject({ code: "INVALID_INPUT" });
+    expect(workflows.createImpulse).not.toHaveBeenCalled();
   });
 
   it("maps a stale occurrence CAS to a factual conflict", async () => {
@@ -145,6 +178,37 @@ describe("Task 16 financial workflow actions", () => {
     expect(tx.budget.updateMany).toHaveBeenCalledWith({ where: { id: ids.budget, userId: owner, isArchived: false, version: 7 }, data: { limitAmount: "2500.00", version: { increment: 1 } } });
     expect(tx.auditLog.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ userId: owner, entityId: ids.budget, data: { limitAmount: "2500.00", expectedVersion: 7, nextVersion: 8 } }) }));
     expect(tx.outboxEvent.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ idempotencyKey: "budget-limit-cas", payload: { limitAmount: "2500.00", expectedVersion: 7, nextVersion: 8 } }) }));
+  });
+
+  it("persists impulse intent alongside, but independently from, its category", async () => {
+    const tx = {
+      outboxEvent: { findUnique: vi.fn().mockResolvedValue(null), create: vi.fn().mockResolvedValue({}) },
+      userSettings: { findUnique: vi.fn().mockResolvedValue({ version: 2, cooldownRules: [
+        { minAmount: "0.00", maxAmount: "2000.00", waitMinutes: 30, maxExtensions: 1, optional: true },
+        { minAmount: "2000.00", maxAmount: "5000.00", waitMinutes: 120, maxExtensions: 0, optional: false },
+        { minAmount: "5000.00", maxAmount: "15000.00", waitMinutes: 1440, maxExtensions: 0, optional: false },
+        { minAmount: "15000.01", maxAmount: null, waitMinutes: 4320, maxExtensions: 0, optional: false },
+      ] }) },
+      category: { findMany: vi.fn().mockResolvedValue([{ id: ids.category }]) },
+      impulsePurchase: { create: vi.fn().mockResolvedValue({}) },
+      auditLog: { create: vi.fn().mockResolvedValue({}) },
+    };
+    const service = createWorkflowMutationService({ $transaction: async (callback: (value: typeof tx) => unknown) => callback(tx) } as never);
+
+    await expect(service.createImpulse({
+      userId: owner,
+      id: ids.impulse,
+      item: "Night market",
+      amount: "3000.00",
+      reason: "Compare prices first",
+      intent: "WANT",
+      categoryId: ids.category,
+      skipOptionalCooldown: false,
+      idempotencyKey: "impulse-intent-persist",
+      now: "2026-08-29T09:00:00.000Z",
+    })).resolves.toBe("APPLIED");
+
+    expect(tx.impulsePurchase.create).toHaveBeenCalledWith({ data: expect.objectContaining({ intent: "WANT", categoryId: ids.category }) });
   });
 
   it("persists a proposed payday allocation edit through a versioned, audited, idempotent transition", async () => {
