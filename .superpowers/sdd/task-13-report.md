@@ -37,3 +37,13 @@ PostgreSQL 16 container `task13-postgres` received both the baseline migration a
 
 - These modules return persistence/CAS descriptors; repository transaction wiring and a provider/QStash adapter remain deliberately outside Task 13 scope.
 - Browser callers must invoke `subscribeFromUserGesture` from an actual user interaction and use an active service worker; the helper intentionally does not access browser globals at module import.
+
+## Reviewer-block correction
+
+Additional RED/GREEN commits following reviewer feedback:
+
+- `98946922d92c2fd8e2a4c636543844bef41d38e8` — RED coverage for strict persisted enums, terminal stale callbacks, type-specific payloads (including `Date` and `vapidPrivateKey`), two-phase claim/request/completion, and endpoint snapshots.
+- `2db296bbde961ee6d82dfef52df79a01b54fddcf` — GREEN boundary hardening. Dispatch planning is claim-only; a transport request requires a separately trusted `PROCESSING` outbox snapshot and completion emits CAS descriptors for `DISPATCHED`/`SENT`. Subscription retries compare normalized endpoint identity and new devices use `existingForEndpoint: null`.
+- `1198d04` / `cb20418` — RED/GREEN for rejecting class-instance payloads in addition to non-finite, deep, oversized, credential-bearing, and non-template payloads.
+
+Correction verification reran against a fresh disposable PostgreSQL 16 database: migration deploy/status, double seed, database schema gate, full integration suite (11 passed, 1 skipped), Prisma validation, typecheck, lint (0 errors; generated warnings only), unit suite, and production build.
