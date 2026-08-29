@@ -20,6 +20,35 @@ const trusted = {
 };
 
 describe("impulse route contract", () => {
+  it("requires a conscious choice before bypassing an optional cooldown", () => {
+    const policy = parseImpulseCooldownPolicy({ ownerId: owner, ...trusted });
+
+    expect(() => createImpulseWriteCommand({
+      userId: owner,
+      id: "11111111-1111-4111-8111-bbbbbbbbbbbb",
+      item: "Small snack",
+      reason: "Impulse decision",
+      categoryId: category,
+      amount: "100.00",
+      now: "2026-08-29T09:00:00.000Z",
+      idempotencyKey: "impulse-route-optional-missing",
+    }, { ownerId: owner, policy, categoryIds: [category] })).toThrow("optional");
+
+    const command = createImpulseWriteCommand({
+      userId: owner,
+      id: "11111111-1111-4111-8111-cccccccccccc",
+      item: "Small snack",
+      reason: "Impulse decision",
+      categoryId: category,
+      amount: "100.00",
+      skipOptionalCooldown: true,
+      now: "2026-08-29T09:00:00.000Z",
+      idempotencyKey: "impulse-route-optional-skip",
+    }, { ownerId: owner, policy, categoryIds: [category] });
+
+    expect(command.impulse.state).toBe("DECISION");
+  });
+
   it("builds create + decision transition commands and preserves idempotent callback semantics", () => {
     const policy = parseImpulseCooldownPolicy({ ownerId: owner, ...trusted });
     const command = createImpulseWriteCommand({
