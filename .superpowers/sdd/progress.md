@@ -115,3 +115,11 @@ Plan: `docs/superpowers/plans/2026-08-28-governor-mvp.md`
 - Focused gates passed: 133 unit tests, 3 component tests, typecheck, Prisma validation, lint with zero errors, and a fresh unrestricted Next.js 16 webpack production build.
 - PWA guarantees: installable iPhone Home Screen metadata and full-bleed Governor icons, standalone shell, versioned offline cache baseline, resilient navigation fallback, explicit install guidance, bottom navigation, and no browser download during verification.
 - Task 14 bank abstraction is implementing; Task 16 feature screens and final whole-app gates follow.
+
+## 2026-08-29 Task 14 accepted
+
+- TDD/report corrections culminated in `96862a4`, `9dadebb`, and `19cc3cd`; integrated by merge `a73a54a`.
+- Independent Terra final review: APPROVED after provider-scoping fallback fingerprints, enforcing canonical millisecond UTC timestamps, strictly rebuilding plain JSON metadata, rejecting prototype-pollution/credential material, and eliminating benign-text false positives.
+- Gates passed: 177 unit tests on the Task 14 branch, 12 focused bank-contract tests, relevant integration suites, typecheck, Prisma validation/diff, lint with zero errors, and a fresh controller-owned unrestricted Next.js 16 webpack production build.
+- Bank boundary: ManualProvider remains the sole read-only provider; account/transaction snapshots are immutable and owner-scoped, sync emits normalized rows plus duplicate/conflict diagnostics without financial writes, and payment initiation remains an unavailable future-only port.
+- Task 16 feature screens and final whole-app/deployment gates are in progress.
