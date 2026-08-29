@@ -12,6 +12,9 @@ const ids = {
   savings: "00000000-0000-4000-8000-000000000004",
   goal: "00000000-0000-4000-8000-000000000005",
   clearing: "00000000-0000-4000-8000-000000000006",
+  salary: "00000000-0000-4000-8000-000000000007",
+  salaryPosting: "00000000-0000-4000-8000-000000000008",
+  salaryClearing: "00000000-0000-4000-8000-000000000009",
 } as const;
 
 const categories = [
@@ -53,7 +56,7 @@ async function main() {
       where: { userId: ids.user },
       update: {},
       create: {
-        id: ids.settings, userId: ids.user, monthlyIncome: "80000.00",
+        id: ids.settings, userId: ids.user, monthlyIncome: "80000.00", monthlySavingsTarget: "20000.00",
         cooldownRules: DEFAULT_IMPULSE_COOLDOWN_RULES,
         notificationPreferences: { dailySummary: true, weeklyReview: true, budgetInterventions: true },
       },
@@ -80,17 +83,20 @@ async function main() {
     }
     await prisma.recurringExpense.upsert({ where: { id: seedUuid("400") }, update: {}, create: { id: seedUuid("400"), userId: ids.user, name: "Koko final", amount: "2700.00", priority: "IMPORTANT", dueDay: 28, isEnabled: false, isOneOff: true } });
     await prisma.recurringExpense.upsert({ where: { id: seedUuid("401") }, update: {}, create: { id: seedUuid("401"), userId: ids.user, name: "Aunt obligation", amount: "5000.00", priority: "IMPORTANT", dueDay: 15 } });
-    await prisma.savingsGoal.upsert({ where: { id: ids.goal }, update: {}, create: { id: ids.goal, userId: ids.user, name: "Exit Fund", targetAmount: "20000.00", currentAmount: "20000.00" } });
+    await prisma.savingsGoal.upsert({ where: { id: ids.goal }, update: { targetAmount: "100000.00", currentAmount: "20000.00" }, create: { id: ids.goal, userId: ids.user, name: "Exit Fund", targetAmount: "100000.00", currentAmount: "20000.00" } });
     for (const [index, amount] of ["100000.00", "250000.00", "500000.00"].entries()) {
       await prisma.savingsMilestone.upsert({ where: { savingsGoalId_amount: { savingsGoalId: ids.goal, amount } }, update: {}, create: { id: seedUuid(String(500 + index)), savingsGoalId: ids.goal, amount } });
     }
-    const foodDelivery = seedUuid("101");
+    await prisma.transaction.upsert({ where: { id: ids.salary }, update: {}, create: { id: ids.salary, userId: ids.user, kind: "INCOME", amount: "80000.00", effectiveDate: new Date("2026-08-28T00:00:00.000Z"), notes: "Seed salary income", source: "PAYDAY", idempotencyKey: "seed-salary-2026-08-28" } });
+    await prisma.transactionPosting.upsert({ where: { id: ids.salaryPosting }, update: {}, create: { id: ids.salaryPosting, userId: ids.user, transactionId: ids.salary, accountId: ids.spending, amount: "80000.00", direction: "DEBIT", merchant: "Employer salary", effectiveDate: new Date("2026-08-28T00:00:00.000Z"), notes: "Seed salary income", source: "PAYDAY" } });
+    await prisma.transactionPosting.upsert({ where: { id: ids.salaryClearing }, update: {}, create: { id: ids.salaryClearing, userId: ids.user, transactionId: ids.salary, accountId: ids.clearing, amount: "80000.00", direction: "CREDIT", merchant: "Employer salary", effectiveDate: new Date("2026-08-28T00:00:00.000Z"), notes: "Seed balancing posting", source: "PAYDAY" } });
+    const sampleCategoryIds: Record<string, string> = { Uber: "100", "Uber Eats": "101", Internet: "102", Phone: "103", "Uber One": "107", Koko: "107" };
     for (const [index, sample] of [["Uber", "16811.02"], ["Uber Eats", "29248.10"], ["Internet", "2796.00"], ["Phone", "2500.00"], ["Uber One", "599.00"], ["Koko", "2700.00"]].entries()) {
       const [merchant, amount] = sample;
       const transactionId = seedUuid(String(600 + index));
-      const categoryId = merchant === "Uber Eats" ? foodDelivery : null;
+      const categoryId = seedUuid(sampleCategoryIds[merchant]!);
       await prisma.transaction.upsert({ where: { id: transactionId }, update: {}, create: { id: transactionId, userId: ids.user, kind: "EXPENSE", amount, effectiveDate: new Date("2026-08-28T00:00:00.000Z"), source: "MANUAL" } });
-      await prisma.transactionPosting.upsert({ where: { id: seedUuid(String(700 + index)) }, update: {}, create: { id: seedUuid(String(700 + index)), userId: ids.user, transactionId, accountId: ids.spending, categoryId, amount, direction: "DEBIT", merchant, effectiveDate: new Date("2026-08-28T00:00:00.000Z") } });
+      await prisma.transactionPosting.upsert({ where: { id: seedUuid(String(700 + index)) }, update: { categoryId }, create: { id: seedUuid(String(700 + index)), userId: ids.user, transactionId, accountId: ids.spending, categoryId, amount, direction: "DEBIT", merchant, effectiveDate: new Date("2026-08-28T00:00:00.000Z") } });
       await prisma.transactionPosting.upsert({ where: { id: seedUuid(String(800 + index)) }, update: {}, create: { id: seedUuid(String(800 + index)), userId: ids.user, transactionId, accountId: ids.clearing, amount, direction: "CREDIT", merchant, effectiveDate: new Date("2026-08-28T00:00:00.000Z"), notes: "Seed balancing posting" } });
     }
   } finally { await prisma.$disconnect(); }

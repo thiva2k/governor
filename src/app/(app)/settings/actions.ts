@@ -60,7 +60,7 @@ const notificationPreferences = z.object({ dailySummary: z.boolean(), weeklyRevi
 
 function values(formData: FormData) {
   return {
-    monthlyIncome: formData.get("monthlyIncome"), safetyBuffer: formData.get("safetyBuffer"), emergencyThreshold: formData.get("emergencyThreshold"),
+    monthlyIncome: formData.get("monthlyIncome"), monthlySavingsTarget: formData.get("monthlySavingsTarget"), safetyBuffer: formData.get("safetyBuffer"), emergencyThreshold: formData.get("emergencyThreshold"),
     cooldownRules: formData.get("cooldownRules"), notificationPreferences: formData.get("notificationPreferences"), expectedVersion: formData.get("expectedVersion"), idempotencyKey: formData.get("idempotencyKey"),
     budgetIds: formData.getAll("budgetId"), budgetLimits: formData.getAll("budgetLimit"), budgetVersions: formData.getAll("budgetVersion"),
   };
@@ -69,7 +69,7 @@ function values(formData: FormData) {
 export async function saveFinancialSettingsAction(formData: FormData, deps: FullSettingsActionDeps = {}): Promise<void> {
   const ownerId = await ownerFrom(deps);
   const raw = values(formData);
-  const base = z.object({ monthlyIncome: money, safetyBuffer: money, emergencyThreshold: money, cooldownRules: z.string().min(2).max(10_000), notificationPreferences: z.string().min(2).max(2_000), expectedVersion: z.coerce.number().int().nonnegative(), idempotencyKey: z.string().trim().min(1).max(160).regex(/^[A-Za-z0-9:_-]+$/) }).safeParse(raw);
+  const base = z.object({ monthlyIncome: money, monthlySavingsTarget: money, safetyBuffer: money, emergencyThreshold: money, cooldownRules: z.string().min(2).max(10_000), notificationPreferences: z.string().min(2).max(2_000), expectedVersion: z.coerce.number().int().nonnegative(), idempotencyKey: z.string().trim().min(1).max(160).regex(/^[A-Za-z0-9:_-]+$/) }).safeParse(raw);
   if (!base.success || raw.budgetIds.length !== raw.budgetLimits.length || raw.budgetIds.length !== raw.budgetVersions.length) invalidInput();
   let cooldownRules: unknown;
   let preferences: z.output<typeof notificationPreferences>;
@@ -84,7 +84,7 @@ export async function saveFinancialSettingsAction(formData: FormData, deps: Full
     return parsed.data;
   });
   try {
-    await (deps.settings ?? createSettingsService()).save({ userId: ownerId, expectedVersion: base.data.expectedVersion, monthlyIncome: base.data.monthlyIncome, safetyBuffer: base.data.safetyBuffer, emergencyThreshold: base.data.emergencyThreshold, cooldownRules, notificationPreferences: preferences!, budgets, idempotencyKey: base.data.idempotencyKey });
+    await (deps.settings ?? createSettingsService()).save({ userId: ownerId, expectedVersion: base.data.expectedVersion, monthlyIncome: base.data.monthlyIncome, monthlySavingsTarget: base.data.monthlySavingsTarget, safetyBuffer: base.data.safetyBuffer, emergencyThreshold: base.data.emergencyThreshold, cooldownRules, notificationPreferences: preferences!, budgets, idempotencyKey: base.data.idempotencyKey });
   } catch (error) {
     if (error instanceof RangeError) throw new PolicyError(createPolicyFailure(409, "VERSION_MISMATCH", "financial settings changed before this update"));
     throw error;
