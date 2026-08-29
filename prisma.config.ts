@@ -1,6 +1,8 @@
 import "dotenv/config";
 import { defineConfig } from "prisma/config";
 
+const shadowDatabaseUrl = process.env.SHADOW_DATABASE_URL?.trim();
+
 export default defineConfig({
   schema: "prisma/schema.prisma",
   migrations: {
@@ -10,7 +12,7 @@ export default defineConfig({
   datasource: process.env.DATABASE_URL
     ? {
       url: process.env.DATABASE_URL,
-      ...(process.env.SHADOW_DATABASE_URL === undefined ? {} : { shadowDatabaseUrl: process.env.SHADOW_DATABASE_URL }),
+      ...(shadowDatabaseUrl === undefined || shadowDatabaseUrl === "" ? {} : { shadowDatabaseUrl }),
     }
     : undefined,
 });
