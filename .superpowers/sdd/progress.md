@@ -1,0 +1,43 @@
+# Governor MVP subagent progress
+
+Branch base: `7635c66`
+Plan: `docs/superpowers/plans/2026-08-28-governor-mvp.md`
+
+## 2026-08-29 Task 01 accepted
+
+- Implementation commits: `15d50c67e93eae4f7bccde8012ffe79c48f72f94`, `57134bab958077b33d9a0e5b599e8f0f8b74040e`, `4674957849b5135ad088bbc060f433dafcd3d31b`.
+- Independent Terra re-review: APPROVED with no critical, important, or minor findings.
+- Controller gates passed: lint, typecheck, 3 unit files / 6 tests, empty integration baseline, empty component baseline, Prisma validation, Next.js production build with the documented webpack fallback, and the mobile Chromium E2E smoke test.
+- The sandbox suppressed Node child-process output and blocked local port binding; the production build and browser test passed outside those restrictions without source workarounds.
+- Task 02 is next: decimal-safe money, time helpers, and shared domain contracts under RED-GREEN-REFACTOR.
+
+## 2026-08-29 Task 02 accepted
+
+- Implementation commits: `5cdf0aab8bf06af11a33dab6b8669c459ea35a7c`, `966ff7542d5fe2cf9856fc742258c5df0323f369`.
+- Independent Terra re-review: APPROVED for specification compliance and code quality with no findings.
+- Fresh review gates passed: 14 focused money/time tests, lint, and typecheck.
+- Task 03 is next: Prisma schema, initial migration, and realistic Governor seed data.
+
+## 2026-08-29 Task 03 accepted
+
+- Implementation commits: `e847443189c1f6ca96a7f209ffc1263ed6f7e65b`, `aaf25cea955e087accede57da1a26609099a0ad2`, `ae2d2f34c958a76e9891e7703fe3895f06aedc71`, `f769d57096559fc6b945bc1fb434af5fc1e3cf30`.
+- Independent Terra final review: APPROVED for specification compliance and code quality with no findings.
+- Live PostgreSQL 16 gates passed: migration deploy/status, seed twice, editable-category preservation, constraints/partial indexes, balanced postings, and deterministic defaults.
+- Static gates passed: schema smoke 6/6, units 20/20, Prisma validate/diff, lint, and typecheck.
+- Task 04 must implement and integration-test the custom Auth.js adapter mapping for `AuthAccount` while preserving financial `Account`.
+
+## 2026-08-29 Task 04 accepted
+
+- Implementation commits: `20c1e2f5124988de218babf475c0eec4f3972281`, `0642a1eb54a3a63e03c22738a885f6108792573e`, `9c9233f7d8e5fc674c7a8e4d5fce78d5a0caa566`, `13230fe55c5ee8697471956abb6237cceecd4ea5`, `2cbe8b78847c0d3c0f917f76de92c291ead0d9b8`, `cfca0eb8c5f9d6e87990449d98e052f0df9ab93f`.
+- Independent Terra final review: APPROVED for specification compliance and code quality with no findings.
+- Gates passed: 58 units, live PostgreSQL AuthAccount/session/token-scrubbing integration, Prisma validate, typecheck, lint with zero errors, and production webpack build.
+- Security: immutable numeric GitHub provider identity, exact Auth.js path exemption, discarded OAuth token material, server-only boundaries, database sessions, and behavioral Next matcher coverage.
+- Task 05 is next: centralized ownership policy, DAL transaction wrappers, and authorized route handlers.
+
+## 2026-08-29 Task 05 accepted
+
+- Implementation commits: `a0d20cae872163ee263dc6060af953a72d23bc57`, `bea4627e6bd09e2ada7e0315714cb050a9f60c29`, `9708d548f9ef4b999363cf8c6d7ebcb47c8e5fb5`.
+- Independent Terra final review: APPROVED with no findings after the authorization, read-only scope, DTO minimization, and Decimal serialization corrections.
+- Gates passed: 70 unit tests, 12 focused authorization/DAL tests, live PostgreSQL integration (7 passed, 1 intentionally skipped), Prisma validation, typecheck, lint with zero errors, and production webpack build.
+- Security/data boundary: transaction reads are authenticated and owner-scoped, caller-supplied owner authority is ignored, premature mutation surfaces were removed, internal fields are projected out, and API money is serialized as exact two-decimal strings.
+- Task 06 is in progress on the isolated `task06-ledger` branch: balanced postings, transfer neutrality, deterministic reversals, partial settlement, and versioned transaction states.
