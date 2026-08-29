@@ -88,3 +88,18 @@ Correction verification:
 - `pnpm lint` — passed with 0 errors and 37 generated-Prisma unused-disable warnings.
 - `pnpm exec prisma validate` — passed.
 - Controller production webpack build remains required and has the known TypeScript `--showConfig` environment/toolchain failure.
+
+## Metadata-value label correction
+
+- RED correction: `96862a4d364609e3e9329e2de048ecf34dcf827c` — `test(task14): reject labeled credential values`.
+- GREEN correction: `9dadebb97162848f04c21f8aa822cd80e56bc573` — `fix(task14): reject labeled credential metadata`.
+
+Secret-like values are now rejected when an explicit credential label is paired with a `:` or `=` delimiter, including `token: abc`, `secret=abc`, `passcode: abc`, and authorization/Bearer forms. The matcher requires a label boundary and delimiter, so ordinary prose such as `paid for a valid sourceId` and transaction text such as `tokenized rewards` remains safe metadata.
+
+Correction verification:
+
+- Focused bank suite — **3 files, 12 tests passed**.
+- Full unit suite — **30 files, 177 tests passed**.
+- `pnpm typecheck` — passed with no diagnostics.
+- `pnpm lint` — passed with 0 errors and 37 generated-Prisma unused-disable warnings.
+- `pnpm exec prisma validate` — passed.
