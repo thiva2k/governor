@@ -20,6 +20,14 @@ export interface ImpulseCooldownPolicy {
   readonly tiers: readonly CooldownTier[];
 }
 
+/** Product defaults are editable after seeding and shared with the seed fixture. */
+export const DEFAULT_IMPULSE_COOLDOWN_RULES = Object.freeze([
+  Object.freeze({ minAmount: "0.00", maxAmount: "2000.00", waitMinutes: 30, maxExtensions: 1, optional: true }),
+  Object.freeze({ minAmount: "2000.00", maxAmount: "5000.00", waitMinutes: 120, maxExtensions: 0, optional: false }),
+  Object.freeze({ minAmount: "5000.00", maxAmount: "15000.00", waitMinutes: 1440, maxExtensions: 0, optional: false }),
+  Object.freeze({ minAmount: "15000.01", maxAmount: null, waitMinutes: 4320, maxExtensions: 0, optional: false }),
+] satisfies readonly CooldownTier[]);
+
 export function parseImpulseCooldownPolicy(input: unknown): ImpulseCooldownPolicy {
   if (typeof input !== "object" || input === null || Array.isArray(input)) throw new TypeError("Cooldown policy is required");
   const raw = input as Record<string, unknown>;
@@ -30,7 +38,7 @@ export function parseImpulseCooldownPolicy(input: unknown): ImpulseCooldownPolic
   if (!Number.isInteger(decisionWindowMinutes) || (decisionWindowMinutes as number) <= 0 || (decisionWindowMinutes as number) > 10080) throw new RangeError("Cooldown decision window must be a non-negative bounded duration greater than zero");
   if (!Array.isArray(sourceTiers) || sourceTiers.length === 0 || sourceTiers.length > 12) throw new RangeError("Cooldown tiers must be bounded and exhaustive");
 
-  const tiers = sourceTiers.map((entry, index) => parseTier(entry, index));
+  const tiers = sourceTiers.map((entry, index) => parseTier(normalizeLegacyTier(entry, index), index));
   let previous: CooldownTier | undefined;
   for (const [index, tier] of tiers.entries()) {
     if (previous !== undefined) {
@@ -86,4 +94,18 @@ function parseTier(input: unknown, index: number): CooldownTier {
     if (width === "0.00" || width.startsWith("-")) throw new RangeError("Cooldown tiers must be ordered");
   }
   return Object.freeze({ minAmount: raw.minAmount, maxAmount: raw.maxAmount as string | null, waitMinutes: raw.waitMinutes as number, maxExtensions: raw.maxExtensions as number, optional: raw.optional });
+}
+
+/** Supports pre-Task-12 UserSettings JSON without changing any configured thresholds. */
+function normalizeLegacyTier(input: unknown, index: number): unknown {
+  if (typeof input !== "object" || input === null || Array.isArray(input)) return input;
+  const raw = input as Record<string, unknown>;
+  if (!("durationMinutes" in raw) && !("minimum" in raw) && !("maximum" in raw)) return input;
+  return {
+    minAmount: raw.minimum ?? (index === 0 ? "0.00" : undefined),
+    maxAmount: raw.maximum ?? null,
+    waitMinutes: raw.durationMinutes,
+    maxExtensions: index === 0 ? 1 : 0,
+    optional: index === 0,
+  };
 }

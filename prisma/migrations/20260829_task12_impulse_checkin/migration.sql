@@ -19,3 +19,6 @@ ALTER TABLE "FinancialCheckin"
   ADD COLUMN "submittedAt" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   ADD CONSTRAINT "FinancialCheckin_reason_matches_answer"
     CHECK (("followedPlan" AND "reason" IS NULL) OR (NOT "followedPlan" AND "reason" IS NOT NULL));
+
+ALTER TABLE "FinancialCheckin"
+  ALTER COLUMN "followedPlan" DROP DEFAULT;

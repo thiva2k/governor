@@ -1,3 +1,5 @@
+import Decimal from "decimal.js";
+
 import { MoneyValue } from "../../domain/money";
 import { IMPULSE_STATES, type ImpulseState } from "../../domain/impulse";
 
@@ -23,8 +25,8 @@ export function summarizeImpulseAnalytics(input: { readonly owner: string; reado
   const avoided = entries.filter((item) => item.state === "SKIPPED" || item.state === "EXPIRED");
   const totalMoneyAvoided = avoided.reduce((total, item) => total.add(MoneyValue.parse(item.amount)), MoneyValue.parse("0.00"));
   const largestAvoidedPurchase = avoided.reduce((largest, item) => MoneyValue.parse(item.amount).subtract(largest).raw.startsWith("-") ? largest : MoneyValue.parse(item.amount), MoneyValue.parse("0.00"));
-  const elapsedMinutes = avoided.map((item) => elapsed(item.createdAt, item.decidedAt!));
-  const averageCoolingOffMinutes = elapsedMinutes.length === 0 ? "0.00" : (elapsedMinutes.reduce((total, value) => total + value, 0) / elapsedMinutes.length).toFixed(2);
+  const terminal = entries.filter((item) => item.state === "BOUGHT" || item.state === "SKIPPED" || item.state === "EXPIRED");
+  const averageCoolingOffMinutes = averageElapsedMinutes(terminal);
   return Object.freeze({
     owner: input.owner,
     totalEntries: entries.length,
@@ -45,13 +47,19 @@ function validateSnapshot(owner: string, input: unknown): ImpulseSnapshot {
   if (typeof item.id !== "string" || item.id.length === 0 || !IMPULSE_STATES.includes(item.state)) throw new TypeError("Impulse snapshot is malformed");
   try { MoneyValue.parse(item.amount); } catch { throw new TypeError("Impulse analytics amount is invalid"); }
   if (Number.isNaN(Date.parse(item.createdAt))) throw new TypeError("Impulse created timestamp is invalid");
-  if (item.state === "SKIPPED" || item.state === "EXPIRED") {
+  if (item.state === "BOUGHT" || item.state === "SKIPPED" || item.state === "EXPIRED") {
     if (item.decidedAt === undefined || Number.isNaN(Date.parse(item.decidedAt))) throw new TypeError("Terminal impulse decided timestamp is required");
     if (Date.parse(item.decidedAt) < Date.parse(item.createdAt)) throw new RangeError("Cooling-off elapsed time cannot be negative");
   }
   return item;
 }
 
-function elapsed(createdAt: string, decidedAt: string): number {
-  return (Date.parse(decidedAt) - Date.parse(createdAt)) / 60_000;
+/** Exact arithmetic mean of terminal cooling-off elapsed time, serialized as decimal minutes. */
+function averageElapsedMinutes(terminal: readonly ImpulseSnapshot[]): string {
+  if (terminal.length === 0) return "0.00";
+  const elapsedMilliseconds = terminal.reduce((total, item) => total + BigInt(Date.parse(item.decidedAt!) - Date.parse(item.createdAt)), 0n);
+  return new Decimal(elapsedMilliseconds.toString())
+    .dividedBy(60_000)
+    .dividedBy(terminal.length)
+    .toFixed(2, Decimal.ROUND_HALF_UP);
 }

@@ -2,6 +2,7 @@ import "dotenv/config";
 
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "../src/generated/prisma/client";
+import { DEFAULT_IMPULSE_COOLDOWN_RULES } from "../src/lib/domain/impulse";
 
 const ids = {
   user: "00000000-0000-4000-8000-000000000001",
@@ -40,12 +41,7 @@ async function main() {
       update: {},
       create: {
         id: ids.settings, userId: ids.user, monthlyIncome: "80000.00",
-        cooldownRules: [
-          { maximum: "2000.00", durationMinutes: 30 },
-          { minimum: "2000.00", maximum: "5000.00", durationMinutes: 120 },
-          { minimum: "5000.00", maximum: "15000.00", durationMinutes: 1440 },
-          { minimum: "15000.00", durationMinutes: 4320 },
-        ],
+        cooldownRules: DEFAULT_IMPULSE_COOLDOWN_RULES,
       },
     });
     for (const account of [
