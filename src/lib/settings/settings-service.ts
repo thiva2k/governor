@@ -10,6 +10,7 @@ export interface SettingsViewModel {
   readonly id: string;
   readonly version: number;
   readonly monthlyIncome: string;
+  readonly monthlySavingsTarget: string;
   readonly safetyBuffer: string;
   readonly emergencyThreshold: string;
   readonly emergencyMode: "OFF" | "WARN" | "ON" | "RESOLVED";
@@ -29,6 +30,7 @@ export interface FullSettingsSaveRequest {
   readonly userId: string;
   readonly expectedVersion: number;
   readonly monthlyIncome: string;
+  readonly monthlySavingsTarget: string;
   readonly safetyBuffer: string;
   readonly emergencyThreshold: string;
   readonly cooldownRules: unknown;
@@ -51,11 +53,12 @@ export interface ProtectedSavingsVisibilityRequest {
   readonly idempotencyKey: string;
 }
 
-function serialize(row: { id: string; version: number; monthlyIncome: { toFixed: (digits: number) => string }; safetyBuffer: { toFixed: (digits: number) => string }; emergencyThreshold: { toFixed: (digits: number) => string }; emergencyMode: SettingsViewModel["emergencyMode"]; protectedSavingsHidden: boolean; cooldownRules: unknown; notificationPreferences?: unknown }): SettingsViewModel {
+function serialize(row: { id: string; version: number; monthlyIncome: { toFixed: (digits: number) => string }; monthlySavingsTarget: { toFixed: (digits: number) => string }; safetyBuffer: { toFixed: (digits: number) => string }; emergencyThreshold: { toFixed: (digits: number) => string }; emergencyMode: SettingsViewModel["emergencyMode"]; protectedSavingsHidden: boolean; cooldownRules: unknown; notificationPreferences?: unknown }): SettingsViewModel {
   return Object.freeze({
     id: row.id,
     version: row.version,
     monthlyIncome: row.monthlyIncome.toFixed(2),
+    monthlySavingsTarget: row.monthlySavingsTarget.toFixed(2),
     safetyBuffer: row.safetyBuffer.toFixed(2),
     emergencyThreshold: row.emergencyThreshold.toFixed(2),
     emergencyMode: row.emergencyMode,
@@ -153,6 +156,7 @@ export function createSettingsService(prisma: PrismaClient = getPrisma()) {
         userId: request.userId,
         expectedVersion: request.expectedVersion,
         monthlyIncome: request.monthlyIncome,
+        monthlySavingsTarget: request.monthlySavingsTarget,
         safetyBuffer: request.safetyBuffer,
         emergencyThreshold: request.emergencyThreshold,
         cooldownRules: request.cooldownRules,
@@ -165,7 +169,7 @@ export function createSettingsService(prisma: PrismaClient = getPrisma()) {
         if (assertIdempotency(existing, request.userId, requestFingerprint)) return;
         const update = await tx.userSettings.updateMany({
           where: { userId: request.userId, version: request.expectedVersion },
-          data: { monthlyIncome: request.monthlyIncome, safetyBuffer: request.safetyBuffer, emergencyThreshold: request.emergencyThreshold, cooldownRules: request.cooldownRules as never, notificationPreferences: request.notificationPreferences as never, version: { increment: 1 } },
+          data: { monthlyIncome: request.monthlyIncome, monthlySavingsTarget: request.monthlySavingsTarget, safetyBuffer: request.safetyBuffer, emergencyThreshold: request.emergencyThreshold, cooldownRules: request.cooldownRules as never, notificationPreferences: request.notificationPreferences as never, version: { increment: 1 } },
         });
         if (update.count !== 1) {
           const settled = await tx.outboxEvent.findUnique({ where: { idempotencyKey: outboxKey }, select: { userId: true, payload: true } });

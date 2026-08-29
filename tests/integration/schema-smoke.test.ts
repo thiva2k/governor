@@ -146,6 +146,27 @@ describe("Governor PostgreSQL schema contract", () => {
     expect(seed).toContain("PrismaPg");
   });
 
+  it("records the salary ledger seed and keeps the savings target distinct from the Exit Fund goal", () => {
+    expect(schema).toContain("monthlySavingsTarget");
+    expect(seed).toContain('monthlySavingsTarget: "20000.00"');
+    expect(seed).toContain('kind: "INCOME"');
+    expect(seed).toContain('merchant: "Employer salary"');
+    expect(seed).toContain('Uber: "100"');
+    expect(seed).toContain('"Uber Eats": "101"');
+    expect(seed).toContain('Internet: "102"');
+    expect(seed).toContain('Phone: "103"');
+    expect(seed).toContain('"Uber One": "107"');
+    expect(seed).toContain('Koko: "107"');
+    expect(seed).toContain('targetAmount: "100000.00"');
+    expect(seed).toContain('currentAmount: "20000.00"');
+  });
+
+  it("adds the savings target with a safe non-null forward migration", () => {
+    const migration = read("prisma/migrations/20260830_audit_seed_settings/migration.sql");
+    expect(migration).toContain('ADD COLUMN "monthlySavingsTarget" DECIMAL(14,2) NOT NULL DEFAULT 20000');
+    expect(migration).toContain('CHECK ("monthlySavingsTarget" >= 0)');
+  });
+
   it("drops the temporary historical check-in answer default after backfill", () => {
     const task12Migration = read("prisma/migrations/20260829_task12_impulse_checkin/migration.sql");
     expect(task12Migration).toContain('ALTER COLUMN "followedPlan" DROP DEFAULT');

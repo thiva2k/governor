@@ -519,7 +519,8 @@ Example:
 | DEF-008 | ChatGPT 7,000 | budget seed + merchant rule tests |
 | DEF-009 | Uber One 599 | budget seed + merchant rule tests |
 | DEF-010 | Food/aunt 10,000 | budget seed + transfer/savings interaction tests |
-| DEF-011 | Savings target 20,000 | savings goal target default tests |
+| DEF-011 | Exit Fund target 100,000 with current amount 20,000 | savings goal target default tests |
+| DEF-011a | Editable monthly savings target 20,000, distinct from goal target | settings schema, action, and persistence tests |
 | DEF-012 | Koko final 2,700 then disabled | lifecycle goal-state test |
 | DEF-013 | Aunt obligation 5,000 | recurring/encumbrance seeded obligation test |
 | DEF-014 | Milestones 100k/250k/500k manual confirm | state transition + review test |

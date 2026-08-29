@@ -15,12 +15,38 @@ const userId = "00000000-0000-4000-8000-000000000001";
 try {
   const settings = await prisma.userSettings.findUniqueOrThrow({ where: { userId } });
   assert.equal(settings.monthlyIncome.toString(), "80000");
+  assert.equal(settings.monthlySavingsTarget.toString(), "20000");
   assert.equal(settings.currency, "LKR");
 
   const accounts = await prisma.financialAccount.findMany({ where: { userId } });
   assert.equal(accounts.filter((account) => account.isSpendingAccount).length, 1);
   assert.equal(accounts.filter((account) => account.isProtectedSavings).length, 1);
   assert.equal(accounts.find((account) => account.isSpendingAccount)?.currentBalance.toString(), "25345.88");
+
+  const spendingLedger = await prisma.$queryRaw<Array<{ balance: string }>>`
+    SELECT SUM(CASE WHEN "kind" = 'INCOME' THEN "amount" ELSE -"amount" END)::text AS balance
+    FROM "Transaction"
+    WHERE "userId" = ${userId} AND "kind" IN ('INCOME', 'EXPENSE') AND "state" = 'POSTED'
+  `;
+  assert.equal(spendingLedger[0]?.balance, "25345.88");
+
+  const salary = await prisma.transaction.findUniqueOrThrow({ where: { id: "00000000-0000-4000-8000-000000000007" }, include: { postings: true } });
+  assert.equal(salary.kind, "INCOME");
+  assert.equal(salary.amount.toString(), "80000");
+  assert.equal(salary.postings.length, 2);
+  const salaryDebit = salary.postings.find((posting) => posting.direction === "DEBIT");
+  const salaryCredit = salary.postings.find((posting) => posting.direction === "CREDIT");
+  assert.equal(salaryDebit?.amount.toString(), salaryCredit?.amount.toString());
+
+  const goal = await prisma.savingsGoal.findUniqueOrThrow({ where: { id: "00000000-0000-4000-8000-000000000005" }, include: { milestones: { orderBy: { amount: "asc" } } } });
+  assert.equal(goal.targetAmount.toString(), "100000");
+  assert.equal(goal.currentAmount.toString(), "20000");
+  assert.deepEqual(goal.milestones.map((milestone) => milestone.amount.toString()), ["100000", "250000", "500000"]);
+
+  const samplePostings = await prisma.transactionPosting.findMany({ where: { userId, accountId: "00000000-0000-4000-8000-000000000003", merchant: { in: ["Uber", "Uber Eats", "Internet", "Phone", "Uber One", "Koko"] } }, include: { category: { select: { name: true } } }, orderBy: { merchant: "asc" } });
+  assert.deepEqual(samplePostings.map((posting) => [posting.merchant, posting.category?.name]), [
+    ["Internet", "Internet"], ["Koko", "Subscriptions"], ["Phone", "Phone"], ["Uber", "Transport"], ["Uber Eats", "Food Delivery"], ["Uber One", "Subscriptions"],
+  ]);
 
   const foodDelivery = await prisma.category.findUniqueOrThrow({ where: { userId_name: { userId, name: "Food Delivery" } } });
   const budget = await prisma.budget.findUniqueOrThrow({ where: { userId_categoryId: { userId, categoryId: foodDelivery.id } } });

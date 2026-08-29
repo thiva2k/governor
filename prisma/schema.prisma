@@ -232,6 +232,7 @@ model UserSettings {
   currency               String        @default("LKR") @db.VarChar(3)
   timeZone               String        @default("Asia/Colombo")
   monthlyIncome          Decimal       @default(0) @db.Decimal(14, 2)
+  monthlySavingsTarget   Decimal       @default(20000) @db.Decimal(14, 2)
   safetyBuffer           Decimal       @default(0) @db.Decimal(14, 2)
   emergencyThreshold     Decimal       @default(0) @db.Decimal(14, 2)
   emergencyMode          EmergencyMode @default(OFF)

@@ -5,6 +5,7 @@ import { useId, useState, useTransition } from "react";
 type Settings = {
   readonly version: number;
   readonly monthlyIncome: string;
+  readonly monthlySavingsTarget: string;
   readonly safetyBuffer: string;
   readonly emergencyThreshold: string;
   readonly cooldownRules: unknown;
@@ -34,6 +35,7 @@ export function FinancialSettingsForm({ settings, budgets, action }: { readonly 
   const toggle = (key: keyof Preferences) => setPreferences((current) => ({ ...current, [key]: !current[key] }));
   return <form action={submit} className="entry-form"><input name="expectedVersion" type="hidden" value={settings.version} /><input name="idempotencyKey" type="hidden" value={idempotencyKey} /><input name="notificationPreferences" type="hidden" value={JSON.stringify(preferences)} />
     <label>Monthly income<input defaultValue={settings.monthlyIncome} inputMode="decimal" name="monthlyIncome" pattern="^(?:0|[1-9]\\d*)\\.\\d{2}$" required type="text" /></label>
+    <label>Monthly savings target<input defaultValue={settings.monthlySavingsTarget} inputMode="decimal" name="monthlySavingsTarget" pattern="^(?:0|[1-9]\\d*)\\.\\d{2}$" required type="text" /></label>
     <label>Safety buffer<input defaultValue={settings.safetyBuffer} inputMode="decimal" name="safetyBuffer" pattern="^(?:0|[1-9]\\d*)\\.\\d{2}$" required type="text" /></label>
     <label>Emergency reserve<input defaultValue={settings.emergencyThreshold} inputMode="decimal" name="emergencyThreshold" pattern="^(?:0|[1-9]\\d*)\\.\\d{2}$" required type="text" /></label>
     <label>Cooldown policy (JSON)<textarea defaultValue={JSON.stringify(settings.cooldownRules)} name="cooldownRules" required rows={7} /></label>
