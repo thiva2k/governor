@@ -2,6 +2,7 @@
 @import "../lib/theme/tokens.css";
 
 :root {
+  color-scheme: light dark;
   color: var(--foreground);
   background: var(--background);
 }
@@ -12,7 +13,7 @@
 
 body {
   margin: 0;
-  min-height: 100vh;
+  min-height: 100dvh;
   font-family: var(--font-sans, ui-sans-serif, system-ui, sans-serif);
   background: radial-gradient(
     140% 120% at 0% 0%,
@@ -21,6 +22,87 @@ body {
   );
 }
 
-#__next {
-  min-height: 100vh;
+.app-shell {
+  padding-bottom: calc(5.5rem + env(safe-area-inset-bottom));
+}
+
+.app-shell-content {
+  min-height: 100dvh;
+}
+
+.bottom-nav {
+  align-items: end;
+  background: color-mix(in srgb, var(--card) 94%, transparent);
+  border-top: 1px solid var(--border);
+  bottom: 0;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  left: 0;
+  min-height: calc(4.5rem + env(safe-area-inset-bottom));
+  padding: 0.5rem max(0.75rem, env(safe-area-inset-right)) calc(0.5rem + env(safe-area-inset-bottom)) max(0.75rem, env(safe-area-inset-left));
+  position: fixed;
+  right: 0;
+  z-index: 20;
+}
+
+.bottom-nav-item,
+.bottom-nav-add {
+  align-items: center;
+  color: var(--muted-foreground);
+  display: inline-flex;
+  font-size: 0.75rem;
+  font-weight: 700;
+  justify-content: center;
+  min-height: 2.75rem;
+  text-decoration: none;
+}
+
+.bottom-nav-add {
+  background: #0b1f3a;
+  border-radius: 9999px;
+  color: #f8fafc;
+  margin: 0 0.25rem;
+}
+
+.install-banner {
+  background: #0b1f3a;
+  border-radius: 0.75rem;
+  bottom: calc(5.25rem + env(safe-area-inset-bottom));
+  color: #f8fafc;
+  left: max(0.75rem, env(safe-area-inset-left));
+  max-width: 24rem;
+  padding: 0.875rem;
+  position: fixed;
+  right: max(0.75rem, env(safe-area-inset-right));
+  z-index: 30;
+}
+
+.install-banner p {
+  font-size: 0.875rem;
+  margin: 0;
+}
+
+.install-banner-actions {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+.install-action,
+.install-dismiss {
+  border-radius: 0.5rem;
+  font: inherit;
+  min-height: 2.75rem;
+  padding: 0.5rem 0.75rem;
+}
+
+.install-action {
+  background: #f8fafc;
+  color: #0b1f3a;
+}
+
+.install-dismiss {
+  background: transparent;
+  border: 1px solid #94a3b8;
+  color: #f8fafc;
 }
