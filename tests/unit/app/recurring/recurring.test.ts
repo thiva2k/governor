@@ -127,16 +127,16 @@ describe("recurring occurrences", () => {
     expect(dueDateForMonth({ year: 2028, month: 2, dueDay: 31 })).toBe("2028-02-29");
     expect(dueDateForMonth({ year: 2027, month: 2, dueDay: 29 })).toBe("2027-02-28");
     expect(dueDateForMonth({ year: 2026, month: 4, dueDay: 31 })).toBe("2026-04-30");
-    for (const bad of ["2026-02-30", "2026-2-03", "2026-13-01"]) expect(() => createMonthlyGenerationCommand({ userId: ids.owner, idempotencyKey: "bad", localMonth: bad, expense })).toThrow();
+    for (const bad of ["2026-02-30", "2026-2-03", "2026-13-01"]) expect(() => createMonthlyGenerationCommand({ userId: ids.owner, idempotencyKey: "bad", occurrenceId: ids.nextOccurrence, localMonth: bad, snapshot: { expense, existingOccurrenceCount: 0, existingOccurrenceDueDates: [] } })).toThrow();
 
-    const monthly = createMonthlyGenerationCommand({ userId: ids.owner, idempotencyKey: "recurring:rent:2028-02", localMonth: "2028-02-01", expense });
+    const monthly = createMonthlyGenerationCommand({ userId: ids.owner, idempotencyKey: "recurring:rent:2028-02", occurrenceId: ids.nextOccurrence, localMonth: "2028-02-01", snapshot: { expense, existingOccurrenceCount: 0, existingOccurrenceDueDates: [] } });
     expect(monthly).toMatchObject({
       occurrence: { operation: "CREATE", recurringExpenseId: ids.expense, dueDate: "2028-02-29", amountDue: "100.00", amountPaid: "0.00", state: "GENERATED", unique: ["recurringExpenseId", "dueDate"] },
       audit: { userId: ids.owner, entityType: "RecurringOccurrence", action: "recurring.occurrence_generated" },
       outbox: { userId: ids.owner, idempotencyKey: "recurring:rent:2028-02", effectiveLocalDate: "2028-02-29" },
     });
-    expect(monthly).toEqual(createMonthlyGenerationCommand({ userId: ids.owner, idempotencyKey: "recurring:rent:2028-02", localMonth: "2028-02-01", expense }));
-    expect(createMonthlyGenerationCommand({ userId: ids.owner, idempotencyKey: "disabled", localMonth: "2028-02-01", expense: { ...expense, isEnabled: false } })).toEqual({ operation: "NOOP", reason: "expense_disabled" });
+    expect(monthly).toEqual(createMonthlyGenerationCommand({ userId: ids.owner, idempotencyKey: "recurring:rent:2028-02", occurrenceId: ids.nextOccurrence, localMonth: "2028-02-01", snapshot: { expense, existingOccurrenceCount: 0, existingOccurrenceDueDates: [] } }));
+    expect(createMonthlyGenerationCommand({ userId: ids.owner, idempotencyKey: "disabled", occurrenceId: ids.nextOccurrence, localMonth: "2028-02-01", snapshot: { expense: { ...expense, isEnabled: false }, existingOccurrenceCount: 0, existingOccurrenceDueDates: [] } })).toEqual({ operation: "NOOP", reason: "expense_disabled" });
 
     const roll = createMonthEndRecurringCommand({ userId: ids.owner, idempotencyKey: "recurring:rent:month-end:2028-02", localDate: "2028-02-29", expense, occurrence: generated, nextOccurrenceId: ids.nextOccurrence });
     expect(roll).toMatchObject({
