@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 
 import { createTransactionWriteCommand } from "../transactions/transaction-service";
-import { PrismaClient } from "../../../generated/prisma/client";
+import { Prisma, PrismaClient } from "../../../generated/prisma/client";
 import { parseImportCsv, type ParsedImportRow } from "./import-parser";
 import type { ImportMapping } from "./import-mapper";
 
@@ -57,8 +57,9 @@ const trustedAccount = z.strictObject({ id: uuid, userId: uuid });
 const commitInput = z.strictObject({
   userId: uuid,
   batch: z.strictObject({ id: uuid, userId: uuid, state: z.literal("REVIEWING"), version }),
-  preview: z.object({ batchId: uuid, accountId: uuid, rows: z.array(z.object({ id: uuid, state: z.enum(["PARSED", "CONFLICT"]), amount: money, effectiveDate: z.iso.date() }).passthrough()) }).passthrough(),
+  preview: z.object({ batchId: uuid, accountId: uuid, rows: z.array(z.object({ id: uuid, state: z.enum(["PARSED", "CONFLICT", "USER_LOCKED"]), amount: money, effectiveDate: z.iso.date() }).passthrough()) }).passthrough(),
   selectedRowIds: z.array(uuid).min(1),
+  expectedVersion: version,
   idempotencyKey,
   occurredAt: z.iso.datetime({ offset: true }),
   accounts: z.strictObject({ target: trustedAccount, counter: trustedAccount }),
@@ -72,9 +73,13 @@ const importRowClaimInput = z.strictObject({
   idempotencyKey,
   dedupeKey: z.string().min(1).max(512),
   fingerprint: z.string().min(1).max(128),
-  amount: z.string().regex(/^(?:0|[1-9]\d*)\.\d{2}$/).refine((value) => value !== "0.00"),
+  amount: z.string().regex(/^-?(?:0|[1-9]\d*)\.\d{2}$/).refine((value) => value !== "0.00" && value !== "-0.00"),
   effectiveDate: z.iso.date(),
   raw: z.record(z.string(), z.string()),
+  primaryKey: z.string().min(1).max(512).optional(),
+  providerTransactionId: z.string().min(1).max(512).optional(),
+  merchant: z.string().max(500).optional(),
+  description: z.string().max(2_000).optional(),
 });
 
 /**
@@ -84,7 +89,15 @@ const importRowClaimInput = z.strictObject({
  */
 export async function persistImportRowWithDedupeClaim(prisma: PrismaClient, input: unknown): Promise<{ readonly id: string; readonly state: "PARSED" | "CONFLICT" | "PENDING_RECONCILIATION" | "IMPORTED" }> {
   const row = importRowClaimInput.parse(input);
-  return prisma.$transaction(async (transaction) => {
+  return prisma.$transaction((transaction) => persistImportRowClaim(transaction, row));
+}
+
+/** Runs the same claim-or-conflict protocol inside a caller-owned atomic workflow. */
+export async function persistImportRowWithDedupeClaimInTransaction(transaction: Prisma.TransactionClient, input: unknown): Promise<{ readonly id: string; readonly state: "PARSED" | "CONFLICT" | "PENDING_RECONCILIATION" | "IMPORTED" }> {
+  return persistImportRowClaim(transaction, importRowClaimInput.parse(input));
+}
+
+async function persistImportRowClaim(transaction: Prisma.TransactionClient, row: z.output<typeof importRowClaimInput>): Promise<{ readonly id: string; readonly state: "PARSED" | "CONFLICT" | "PENDING_RECONCILIATION" | "IMPORTED" }> {
     const [batch, account] = await Promise.all([
       transaction.importBatch.findFirst({ where: { id: row.importBatchId, userId: row.userId }, select: { id: true, userId: true, provider: true } }),
       transaction.financialAccount.findFirst({ where: { id: row.accountId, userId: row.userId }, select: { id: true, userId: true } }),
@@ -93,13 +106,13 @@ export async function persistImportRowWithDedupeClaim(prisma: PrismaClient, inpu
 
     const existing = await transaction.importRow.findUnique({
       where: { id: row.id },
-      select: { id: true, importBatchId: true, accountId: true, provider: true, state: true, dedupeKey: true, dedupeClaimKey: true, idempotencyKey: true, fingerprint: true, amount: true, effectiveDate: true, raw: true, importBatch: { select: { userId: true } } },
+      select: { id: true, importBatchId: true, accountId: true, provider: true, state: true, dedupeKey: true, dedupeClaimKey: true, idempotencyKey: true, fingerprint: true, amount: true, effectiveDate: true, raw: true, primaryKey: true, providerTransactionId: true, merchant: true, description: true, importBatch: { select: { userId: true } } },
     });
     if (existing) return existingImportRowResult(existing, row, batch.provider);
 
     const claimed = await transaction.$queryRaw<Array<{ id: string }>>`
-      INSERT INTO "ImportRow" ("id", "importBatchId", "accountId", "provider", "state", "version", "dedupeKey", "dedupeClaimKey", "idempotencyKey", "fingerprint", "amount", "effectiveDate", "raw", "createdAt")
-      VALUES (${row.id}::uuid, ${row.importBatchId}::uuid, ${row.accountId}::uuid, ${batch.provider}::"SyncProvider", 'PARSED'::"ImportRowState", 0, ${row.dedupeKey}, ${row.dedupeKey}, ${row.idempotencyKey}, ${row.fingerprint}, ${row.amount}::numeric, ${row.effectiveDate}::date, ${JSON.stringify(row.raw)}::jsonb, NOW())
+      INSERT INTO "ImportRow" ("id", "importBatchId", "accountId", "provider", "state", "version", "dedupeKey", "dedupeClaimKey", "idempotencyKey", "primaryKey", "providerTransactionId", "fingerprint", "merchant", "description", "amount", "effectiveDate", "raw", "createdAt")
+      VALUES (${row.id}::uuid, ${row.importBatchId}::uuid, ${row.accountId}::uuid, ${batch.provider}::"SyncProvider", 'PARSED'::"ImportRowState", 0, ${row.dedupeKey}, ${row.dedupeKey}, ${row.idempotencyKey}, ${row.primaryKey ?? null}, ${row.providerTransactionId ?? null}, ${row.fingerprint}, ${row.merchant ?? null}, ${row.description ?? null}, ${row.amount}::numeric, ${row.effectiveDate}::date, ${JSON.stringify(row.raw)}::jsonb, NOW())
       ON CONFLICT DO NOTHING
       RETURNING "id"
     `;
@@ -107,7 +120,7 @@ export async function persistImportRowWithDedupeClaim(prisma: PrismaClient, inpu
 
     const concurrentRetry = await transaction.importRow.findUnique({
       where: { id: row.id },
-      select: { id: true, importBatchId: true, accountId: true, provider: true, state: true, dedupeKey: true, dedupeClaimKey: true, idempotencyKey: true, fingerprint: true, amount: true, effectiveDate: true, raw: true, importBatch: { select: { userId: true } } },
+      select: { id: true, importBatchId: true, accountId: true, provider: true, state: true, dedupeKey: true, dedupeClaimKey: true, idempotencyKey: true, fingerprint: true, amount: true, effectiveDate: true, raw: true, primaryKey: true, providerTransactionId: true, merchant: true, description: true, importBatch: { select: { userId: true } } },
     });
     if (concurrentRetry) return existingImportRowResult(concurrentRetry, row, batch.provider);
 
@@ -121,18 +134,21 @@ export async function persistImportRowWithDedupeClaim(prisma: PrismaClient, inpu
         dedupeKey: row.dedupeKey,
         dedupeClaimKey: null,
         idempotencyKey: row.idempotencyKey,
+        primaryKey: row.primaryKey,
+        providerTransactionId: row.providerTransactionId,
         fingerprint: row.fingerprint,
+        merchant: row.merchant,
+        description: row.description,
         amount: row.amount,
         effectiveDate: new Date(`${row.effectiveDate}T00:00:00.000Z`),
         raw: row.raw,
       },
     });
     return Object.freeze({ id: conflict.id, state: "CONFLICT" as const });
-  });
 }
 
 function existingImportRowResult(
-  existing: { readonly id: string; readonly importBatchId: string; readonly accountId: string | null; readonly provider: "MANUAL"; readonly state: "PARSED" | "PENDING_RECONCILIATION" | "CONFLICT" | "USER_LOCKED" | "IMPORTED" | "SKIPPED"; readonly dedupeKey: string; readonly dedupeClaimKey: string | null; readonly idempotencyKey: string; readonly fingerprint: string; readonly amount: { toFixed(decimalPlaces: number): string }; readonly effectiveDate: Date; readonly raw: unknown; readonly importBatch: { readonly userId: string } }, row: z.output<typeof importRowClaimInput>, provider: "MANUAL"): { readonly id: string; readonly state: "PARSED" | "CONFLICT" | "PENDING_RECONCILIATION" | "IMPORTED" } {
+  existing: { readonly id: string; readonly importBatchId: string; readonly accountId: string | null; readonly provider: "MANUAL"; readonly state: "PARSED" | "PENDING_RECONCILIATION" | "CONFLICT" | "USER_LOCKED" | "IMPORTED" | "SKIPPED"; readonly dedupeKey: string; readonly dedupeClaimKey: string | null; readonly idempotencyKey: string; readonly fingerprint: string; readonly amount: { toFixed(decimalPlaces: number): string }; readonly effectiveDate: Date; readonly raw: unknown; readonly primaryKey: string | null; readonly providerTransactionId: string | null; readonly merchant: string | null; readonly description: string | null; readonly importBatch: { readonly userId: string } }, row: z.output<typeof importRowClaimInput>, provider: "MANUAL"): { readonly id: string; readonly state: "PARSED" | "CONFLICT" | "PENDING_RECONCILIATION" | "IMPORTED" } {
   if (existing.importBatch.userId !== row.userId || existing.importBatchId !== row.importBatchId || existing.accountId !== row.accountId) throw new RangeError("Import row ID is outside the authenticated owner scope");
   const matches = existing.provider === provider
     && existing.dedupeKey === row.dedupeKey
@@ -141,7 +157,11 @@ function existingImportRowResult(
     && existing.fingerprint === row.fingerprint
     && existing.amount.toFixed(2) === row.amount
     && existing.effectiveDate.toISOString().slice(0, 10) === row.effectiveDate
-    && stableRaw(existing.raw) === stableRaw(row.raw);
+    && stableRaw(existing.raw) === stableRaw(row.raw)
+    && existing.primaryKey === (row.primaryKey ?? null)
+    && existing.providerTransactionId === (row.providerTransactionId ?? null)
+    && existing.merchant === (row.merchant ?? null)
+    && existing.description === (row.description ?? null);
   if (!matches) throw new RangeError("Import row idempotent retry payload mismatch");
   if (existing.state === "USER_LOCKED" || existing.state === "SKIPPED") throw new RangeError("Import row retry is not importable");
   return Object.freeze({ id: existing.id, state: existing.state });
@@ -157,18 +177,19 @@ export function createImportCommitCommand(input: unknown) {
   if (command.userId !== command.batch.userId || command.userId !== command.accounts.target.userId || command.userId !== command.accounts.counter.userId) throw new RangeError("Import commit owner mismatch");
   if (command.accounts.target.id !== command.preview.accountId || command.accounts.target.id === command.accounts.counter.id) throw new RangeError("Import commit requires trusted distinct account context");
   if (command.preview.batchId !== command.batch.id) throw new RangeError("Import commit has invalid batch");
+  if (command.batch.version !== command.expectedVersion) throw new RangeError("Import batch commit is stale");
   const selected = command.selectedRowIds.map((id) => command.preview.rows.find((row) => row.id === id));
-  if (selected.some((row) => !row || row.state !== "PARSED")) throw new RangeError("Only importable rows can be committed");
+  if (selected.some((row) => !row || (row.state !== "PARSED" && row.state !== "USER_LOCKED"))) throw new RangeError("Only importable or resolved import rows can be committed");
   if (new Set(command.selectedRowIds).size !== command.selectedRowIds.length) throw new RangeError("Import rows must be selected once");
-  const rows = selected as unknown as ImportPreviewRow[];
+  const rows = selected as unknown as (ImportPreviewRow & { readonly state: "PARSED" | "USER_LOCKED" })[];
   const effectiveLocalDate = rows.map((row) => row.effectiveDate).sort().at(-1) ?? "1970-01-01";
   return Object.freeze({
     input: command,
     atomic: true,
-    batch: { aggregate: "import_batch" as const, id: command.batch.id, userId: command.userId, expectedState: "REVIEWING" as const, expectedVersion: command.batch.version, nextState: "COMMITTED" as const, nextVersion: command.batch.version + 1 },
-    rows: rows.map((row) => ({ aggregate: "import_row" as const, id: row.id, userId: command.userId, expectedState: "PARSED" as const, expectedVersion: 0, nextState: "IMPORTED" as const, nextVersion: 1 })),
-    transactions: rows.map((row) => transactionDescriptor(command.userId, command.idempotencyKey, row, command.accounts.target.id, command.accounts.counter.id)),
-    audit: { userId: command.userId, entityType: "ImportBatch", entityId: command.batch.id, action: "import.batch_committed", data: { rowCount: rows.length, expectedVersion: command.batch.version, nextVersion: command.batch.version + 1, occurredAt: command.occurredAt } },
+    batch: { aggregate: "import_batch" as const, id: command.batch.id, userId: command.userId, expectedState: "REVIEWING" as const, expectedVersion: command.expectedVersion, nextState: "COMMITTED" as const, nextVersion: command.expectedVersion + 1 },
+    rows: rows.filter((row) => row.state === "PARSED").map((row) => ({ aggregate: "import_row" as const, id: row.id, userId: command.userId, expectedState: "PARSED" as const, expectedVersion: 0, nextState: "IMPORTED" as const, nextVersion: 1 })),
+    transactions: rows.filter((row) => row.state === "PARSED").map((row) => transactionDescriptor(command.userId, command.idempotencyKey, row, command.accounts.target.id, command.accounts.counter.id)),
+    audit: { userId: command.userId, entityType: "ImportBatch", entityId: command.batch.id, action: "import.batch_committed", data: { rowCount: rows.length, expectedVersion: command.expectedVersion, nextVersion: command.expectedVersion + 1, occurredAt: command.occurredAt } },
     outbox: { userId: command.userId, type: "import.batch_committed", aggregateType: "ImportBatch", aggregateId: command.batch.id, expectedState: "REVIEWING", idempotencyKey: command.idempotencyKey, effectiveLocalDate, payload: { rowIds: rows.map((row) => row.id), occurredAt: command.occurredAt }, idempotency: { uniqueConstraint: "OutboxEvent.idempotencyKey" as const, key: command.idempotencyKey } },
   });
 }

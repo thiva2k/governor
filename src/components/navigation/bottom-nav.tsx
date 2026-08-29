@@ -1,4 +1,7 @@
+"use client";
+
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 
 const navigationItems = [
   { href: "/", label: "Home" },
@@ -9,12 +12,15 @@ const navigationItems = [
 ];
 
 export default function BottomNav() {
+  const pathname = usePathname();
+
   return (
     <nav aria-label="Primary navigation" className="bottom-nav">
       {navigationItems.map(({ ariaLabel, href, label, prominent }) => (
         <Link
+          aria-current={href === pathname || (href === "/" && pathname === "/dashboard") ? "page" : undefined}
           aria-label={ariaLabel}
-          className={prominent ? "bottom-nav-add" : "bottom-nav-item"}
+          className={`${prominent ? "bottom-nav-add" : "bottom-nav-item"}${href === pathname || (href === "/" && pathname === "/dashboard") ? " is-active" : ""}`}
           href={href}
           key={href}
         >
