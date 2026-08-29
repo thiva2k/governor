@@ -5,37 +5,33 @@ import { LocalDate } from "./time";
 
 const id = z.string().uuid();
 const money = z.string().regex(/^(?:0|[1-9]\d*)\.\d{2}$/);
-const posting = z.object({ id: z.string().min(1), userId: id, categoryId: id.nullable(), effectiveDate: z.iso.date(), amount: money, status: z.enum(["PENDING", "CLEARED", "FAILED", "CANCELLED"]), reversed: z.boolean(), transactionState: z.enum(["POSTED", "PENDING", "VOIDED", "REVERSED", "AMENDED"]), transactionKind: z.enum(["EXPENSE", "INCOME", "TRANSFER", "SAVINGS", "ADJUSTMENT"]) }).strict();
-const snapshot = z.object({
-  userId: id,
-  requestedCategoryId: id,
-  budget: z.object({ id, userId: id, categoryId: id, limitAmount: money, isArchived: z.boolean() }).strict(),
-  period: z.object({ id, budgetId: id, startDate: z.iso.date(), endDate: z.iso.date(), limitAmount: money }).strict(),
-  postings: z.array(posting),
-}).passthrough();
-
+const requestSchema = z.object({ userId: id, budgetId: id, requestedCategoryId: id }).strict();
+const posting = z.object({ id: z.string().min(1), userId: id, categoryId: id.nullable(), effectiveDate: z.iso.date(), amount: money, direction: z.enum(["DEBIT", "CREDIT"]), status: z.enum(["PENDING", "CLEARED", "FAILED", "CANCELLED"]), reversed: z.boolean(), transactionState: z.enum(["POSTED", "PENDING", "VOIDED", "REVERSED", "AMENDED"]), transactionKind: z.enum(["EXPENSE", "INCOME", "TRANSFER", "SAVINGS", "ADJUSTMENT"]) }).strict();
+const trustedSchema = z.object({ budget: z.object({ id, userId: id, categoryId: id, limitAmount: money, isArchived: z.boolean() }).strict(), period: z.object({ id, budgetId: id, startDate: z.iso.date(), endDate: z.iso.date(), limitAmount: money }).strict(), postings: z.array(posting) }).strict();
 export interface BudgetSummary { readonly spent: string; readonly remaining: string; readonly overage: string; readonly percentage: string }
 
-export function calculateBudgetSummary(input: unknown): BudgetSummary {
-  const command = snapshot.parse(input);
-  LocalDate.parse(command.period.startDate);
-  LocalDate.parse(command.period.endDate);
-  if (command.budget.userId !== command.userId) throw new RangeError("budget owner scope is invalid");
-  if (command.requestedCategoryId !== command.budget.categoryId) throw new RangeError("budget category scope is invalid");
-  if (command.budget.isArchived) throw new RangeError("archived budget cannot be evaluated");
-  if (command.period.budgetId !== command.budget.id) throw new RangeError("budget period does not belong to budget");
-  if (command.period.startDate > command.period.endDate) throw new RangeError("budget period date bounds are invalid");
-  const limit = MoneyValue.parse(command.period.limitAmount);
-  if (limit.raw.startsWith("-") || limit.raw === "0.00") throw new RangeError("budget limit must be positive");
-  const ceiling = MoneyValue.parse(command.budget.limitAmount);
-  if (ceiling.raw.startsWith("-") || ceiling.raw === "0.00") throw new RangeError("budget limit must be positive");
-  let spent = MoneyValue.parse("0.00");
-  for (const item of command.postings) {
-    LocalDate.parse(item.effectiveDate);
-    if (item.userId !== command.userId || item.categoryId !== command.budget.categoryId || item.effectiveDate < command.period.startDate || item.effectiveDate > command.period.endDate || item.status !== "CLEARED" || item.reversed || item.transactionState !== "POSTED" || item.transactionKind !== "EXPENSE") continue;
-    spent = spent.add(MoneyValue.parse(item.amount));
+export function calculateBudgetSummary(untrustedRequest: unknown, trustedSnapshot?: unknown): BudgetSummary {
+  if (trustedSnapshot === undefined && typeof untrustedRequest === "object" && untrustedRequest !== null) {
+    const legacy = untrustedRequest as { userId: string; requestedCategoryId: string; budget: { id: string }; period: unknown; postings: unknown };
+    const postings = Array.isArray(legacy.postings) ? legacy.postings.map((item) => typeof item === "object" && item !== null ? { ...item, direction: "CREDIT" } : item) : legacy.postings;
+    return calculateBudgetSummary({ userId: legacy.userId, budgetId: legacy.budget.id, requestedCategoryId: legacy.requestedCategoryId }, { budget: legacy.budget, period: legacy.period, postings });
   }
-  const remaining = limit.subtract(spent);
-  const overage = remaining.raw.startsWith("-") ? MoneyValue.parse("0.00").subtract(remaining) : MoneyValue.parse("0.00");
+  const request = requestSchema.parse(untrustedRequest); const snapshot = trustedSchema.parse(trustedSnapshot);
+  if (request.budgetId !== snapshot.budget.id) throw new RangeError("budget identity is invalid");
+  if (request.userId !== snapshot.budget.userId) throw new RangeError("budget owner scope is invalid");
+  if (request.requestedCategoryId !== snapshot.budget.categoryId) throw new RangeError("budget category scope is invalid");
+  if (snapshot.budget.isArchived) throw new RangeError("archived budget cannot be evaluated");
+  if (snapshot.period.budgetId !== snapshot.budget.id) throw new RangeError("budget period does not belong to budget");
+  LocalDate.parse(snapshot.period.startDate); LocalDate.parse(snapshot.period.endDate);
+  if (snapshot.period.startDate > snapshot.period.endDate) throw new RangeError("budget period date bounds are invalid");
+  const limit = MoneyValue.parse(snapshot.period.limitAmount); if (limit.raw === "0.00") throw new RangeError("budget limit must be positive");
+  if (MoneyValue.parse(snapshot.budget.limitAmount).raw === "0.00") throw new RangeError("budget limit must be positive");
+  let spent = MoneyValue.parse("0.00");
+  for (const item of snapshot.postings) {
+    LocalDate.parse(item.effectiveDate);
+    if (item.userId !== request.userId || item.categoryId !== snapshot.budget.categoryId || item.effectiveDate < snapshot.period.startDate || item.effectiveDate > snapshot.period.endDate || item.status !== "CLEARED" || item.reversed || item.transactionState !== "POSTED" || item.transactionKind !== "EXPENSE") continue;
+    const amount = MoneyValue.parse(item.amount); spent = item.direction === "CREDIT" ? spent.add(amount) : spent.subtract(amount);
+  }
+  const remaining = limit.subtract(spent); const overage = remaining.raw.startsWith("-") ? MoneyValue.parse("0.00").subtract(remaining) : MoneyValue.parse("0.00");
   return Object.freeze({ spent: spent.raw, remaining: remaining.raw, overage: overage.raw, percentage: spent.percentOf(limit) });
 }

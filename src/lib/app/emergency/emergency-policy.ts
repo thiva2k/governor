@@ -29,14 +29,14 @@ function change(userId: string, settings: z.infer<typeof settingsSchema>, nextSt
   return Object.freeze({
     operation: "TRANSITION" as const,
     settings: { aggregate: "user_settings" as const, id: settings.id, userId, expectedState: settings.emergencyMode, nextState, expectedVersion: settings.version, nextVersion: settings.version + 1 },
-    ...(includeRecommendations ? { recommendations: Object.freeze(recommendations) } : {}),
+    recommendations: Object.freeze(nextState === "ON" || includeRecommendations ? recommendations : []),
     audit: { userId, entityType: "UserSettings" as const, entityId: settings.id, action, data: payload },
     outbox: { userId, type: action, aggregateType: "UserSettings" as const, aggregateId: settings.id, state: "PENDING" as const, expectedState: settings.emergencyMode, version: 0, idempotencyKey, effectiveLocalDate: null, dueAt: null, payload, idempotency: { uniqueConstraint: "OutboxEvent.idempotencyKey" as const, key: idempotencyKey } },
   });
 }
 
 function noop(userId: string, settings: z.infer<typeof settingsSchema>) {
-  return Object.freeze({ operation: "NOOP" as const, settings: { id: settings.id, userId, expectedVersion: settings.version, nextVersion: settings.version, state: settings.emergencyMode }, audit: null, outbox: null });
+  return Object.freeze({ operation: "NOOP" as const, settings: { id: settings.id, userId, expectedVersion: settings.version, nextVersion: settings.version, state: settings.emergencyMode }, recommendations: Object.freeze(settings.emergencyMode === "ON" ? recommendations : []), audit: null, outbox: null });
 }
 
 export function evaluateEmergencyPolicy(input: unknown): EmergencyPolicyResult {
@@ -48,7 +48,8 @@ export function evaluateEmergencyPolicy(input: unknown): EmergencyPolicyResult {
   if (command.event !== undefined) throw new RangeError("Emergency event is not allowed during evaluation");
   const below = buffer.subtract(threshold).raw.startsWith("-");
   if (below && (command.settings.emergencyMode === "OFF" || command.settings.emergencyMode === "RESOLVED")) return change(command.userId, command.settings, "WARN", command.idempotencyKey, "emergency.warned");
-  if (!below && (command.settings.emergencyMode === "WARN" || command.settings.emergencyMode === "ON")) return change(command.userId, command.settings, "RESOLVED", command.idempotencyKey, "emergency.resolved");
+  const above = !buffer.subtract(threshold).raw.startsWith("-") && buffer.raw !== threshold.raw;
+  if (above && (command.settings.emergencyMode === "WARN" || command.settings.emergencyMode === "ON")) return change(command.userId, command.settings, "RESOLVED", command.idempotencyKey, "emergency.resolved");
   return noop(command.userId, command.settings);
 }
 

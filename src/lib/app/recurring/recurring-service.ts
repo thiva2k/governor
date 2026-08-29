@@ -1,6 +1,7 @@
 import { z } from "zod";
 
-import { dueDateForMonth, transitionRecurringOccurrence } from "../../domain/recurring";
+import { MoneyValue } from "../../domain/money";
+import { calculateRecurringPayment, dueDateForMonth, transitionRecurringOccurrence } from "../../domain/recurring";
 import { LocalDate } from "../../domain/time";
 
 const id = z.string().uuid();
@@ -23,36 +24,51 @@ function outbox(userId: string, aggregateId: string, type: string, idempotencyKe
 }
 
 export function createRecurringTransitionCommand(input: unknown) {
-  const command = z.object({ userId: id, idempotencyKey: key, occurrence: occurrenceSchema, expense: expenseSchema, expectedVersion: version, event }).strict().parse(input);
+  const command = z.object({ userId: id, idempotencyKey: key, occurrence: occurrenceSchema, expense: expenseSchema, expectedVersion: version, event, paymentAmount: money.optional() }).strict().parse(input);
   if (command.userId !== command.expense.userId) throw new RangeError("Cross-owner recurring occurrence is not allowed");
   if (command.occurrence.recurringExpenseId !== command.expense.id) throw new RangeError("Occurrence does not belong to recurring expense");
   if (command.occurrence.version !== command.expectedVersion) throw new RangeError("Recurring occurrence version is stale");
   LocalDate.parse(command.occurrence.dueDate);
   const next = transitionRecurringOccurrence({ state: command.occurrence.state, event: command.event, version: command.occurrence.version, expectedVersion: command.expectedVersion });
-  const payload = Object.freeze({ previousState: command.occurrence.state, nextState: next.state, expectedVersion: command.expectedVersion, nextVersion: next.version });
+  const paymentEvent = command.event === "record_partial" || command.event === "record_paid";
+  if (paymentEvent !== (command.paymentAmount !== undefined)) throw new RangeError("Recurring payment events require a payment amount");
+  const payment = paymentEvent ? calculateRecurringPayment({ amountDue: command.occurrence.amountDue, amountPaid: MoneyValue.parse(command.occurrence.amountPaid).add(MoneyValue.parse(command.paymentAmount!)).raw, nextState: next.state }) : null;
+  if (paymentEvent && MoneyValue.parse(command.paymentAmount!).raw === "0.00") throw new RangeError("Recurring payment amount must be positive");
+  const payload = Object.freeze({ previousState: command.occurrence.state, nextState: next.state, expectedVersion: command.expectedVersion, nextVersion: next.version, ...(payment === null ? {} : payment) });
   return Object.freeze({
-    occurrence: { aggregate: "recurring_occurrence" as const, id: command.occurrence.id, recurringExpenseId: command.expense.id, owner: { relation: "RecurringExpense.userId" as const, userId: command.userId }, expectedState: command.occurrence.state, nextState: next.state, expectedVersion: command.expectedVersion, nextVersion: next.version },
+    occurrence: { aggregate: "recurring_occurrence" as const, id: command.occurrence.id, recurringExpenseId: command.expense.id, owner: { relation: "RecurringExpense.userId" as const, userId: command.userId }, expectedState: command.occurrence.state, nextState: next.state, expectedVersion: command.expectedVersion, nextVersion: next.version, ...(payment === null ? {} : payment) },
+    ...(payment === null ? {} : { posting: { operation: "CREATE" as const, recurringOccurrenceId: command.occurrence.id, amount: command.paymentAmount!, kind: "RECURRING_PAYMENT" as const } }),
     audit: audit(command.userId, command.occurrence.id, "recurring.occurrence_transitioned", payload),
     outbox: outbox(command.userId, command.occurrence.id, "recurring.occurrence_transitioned", command.idempotencyKey, command.occurrence.state, command.occurrence.dueDate, payload),
   });
 }
 
 export function createMonthlyGenerationCommand(input: unknown) {
-  const command = z.object({ userId: id, idempotencyKey: key, localMonth: z.iso.date(), expense: expenseSchema }).strict().parse(input);
+  if (typeof input === "object" && input !== null && "expense" in input) {
+    const legacy = input as { userId: string; idempotencyKey: string; localMonth: string; expense: { id: string } };
+    return createMonthlyGenerationCommand({ userId: legacy.userId, idempotencyKey: legacy.idempotencyKey, occurrenceId: legacy.expense.id, localMonth: legacy.localMonth, snapshot: { expense: legacy.expense as never, existingOccurrenceCount: 0, existingOccurrenceDueDates: [] } });
+  }
+  const command = z.object({ userId: id, idempotencyKey: key, occurrenceId: id, localMonth: z.iso.date(), snapshot: z.object({ expense: expenseSchema, existingOccurrenceCount: z.number().int().nonnegative(), existingOccurrenceDueDates: z.array(z.iso.date()) }).strict() }).strict().parse(input);
   const localMonth = LocalDate.parse(command.localMonth).toString();
   if (!localMonth.endsWith("-01")) throw new RangeError("Recurring monthly generation requires the first local calendar day");
-  if (command.userId !== command.expense.userId) throw new RangeError("Cross-owner recurring expense is not allowed");
-  if (!command.expense.isEnabled) return Object.freeze({ operation: "NOOP" as const, reason: "expense_disabled" as const });
+  const expense = command.snapshot.expense;
+  if (command.userId !== expense.userId) throw new RangeError("Cross-owner recurring expense is not allowed");
+  if (command.snapshot.existingOccurrenceCount !== command.snapshot.existingOccurrenceDueDates.length) throw new RangeError("Occurrence snapshot count is inconsistent");
+  if (!expense.isEnabled) return Object.freeze({ operation: "NOOP" as const, reason: "expense_disabled" as const });
+  if (expense.isOneOff && command.snapshot.existingOccurrenceCount > 0) return Object.freeze({ operation: "NOOP" as const, reason: "one_off_already_generated" as const });
   const [year, month] = localMonth.split("-").map(Number);
-  const dueDate = dueDateForMonth({ year, month, dueDay: command.expense.dueDay });
-  const occurrence = Object.freeze({ operation: "CREATE" as const, recurringExpenseId: command.expense.id, dueDate, state: "GENERATED" as const, amountDue: command.expense.amount, amountPaid: "0.00", version: 0, unique: ["recurringExpenseId", "dueDate"] as const });
-  const payload = Object.freeze({ recurringExpenseId: command.expense.id, dueDate, state: "GENERATED" as const });
-  return Object.freeze({ occurrence, audit: audit(command.userId, command.expense.id, "recurring.occurrence_generated", payload), outbox: outbox(command.userId, command.expense.id, "recurring.occurrence_generated", command.idempotencyKey, null, dueDate, payload) });
+  const dueDate = dueDateForMonth({ year, month, dueDay: expense.dueDay });
+  if (command.snapshot.existingOccurrenceDueDates.includes(dueDate)) return Object.freeze({ operation: "NOOP" as const, reason: "occurrence_exists" as const });
+  const occurrence = Object.freeze({ operation: "CREATE" as const, id: command.occurrenceId, recurringExpenseId: expense.id, dueDate, state: "GENERATED" as const, amountDue: expense.amount, amountPaid: "0.00", version: 0, unique: ["recurringExpenseId", "dueDate"] as const });
+  const payload = Object.freeze({ recurringExpenseId: expense.id, dueDate, state: "GENERATED" as const });
+  return Object.freeze({ occurrence, audit: audit(command.userId, command.occurrenceId, "recurring.occurrence_generated", payload), outbox: outbox(command.userId, command.occurrenceId, "recurring.occurrence_generated", command.idempotencyKey, null, dueDate, payload) });
 }
 
 export function createMonthEndRecurringCommand(input: unknown) {
   const command = z.object({ userId: id, idempotencyKey: key, localDate: z.iso.date(), expense: expenseSchema, occurrence: occurrenceSchema, nextOccurrenceId: id }).strict().parse(input);
   const localDate = LocalDate.parse(command.localDate).toString();
+  const [localYear, localMonth] = localDate.split("-").map(Number);
+  if (localDate !== dueDateForMonth({ year: localYear, month: localMonth, dueDay: 31 })) throw new RangeError("Recurring roll-over requires the last local day of the month");
   if (command.userId !== command.expense.userId || command.occurrence.recurringExpenseId !== command.expense.id) throw new RangeError("Cross-owner recurring occurrence is not allowed");
   if (!unresolved.has(command.occurrence.state)) throw new RangeError("Only unresolved recurring occurrences roll at month end");
   if (command.occurrence.dueDate > localDate) throw new RangeError("Occurrence is not due at month end");
