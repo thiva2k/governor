@@ -24,9 +24,10 @@ const proposedCycle = {
 };
 
 const allocations = [
-  { id: ids.allocation, name: "Rent", amount: "60.01", isReserved: true, isRepresented: false, version: 2 },
-  { id: ids.allocationTwo, name: "Food", amount: "39.99", isReserved: false, isRepresented: false, version: 3 },
+  { id: ids.allocation, name: "Rent", amount: "60.01", isReserved: true, isRepresented: false },
+  { id: ids.allocationTwo, name: "Food", amount: "39.99", isReserved: false, isRepresented: false },
 ] as const;
+const confirmationAllocations = allocations.map(({ id, name, amount, isReserved }) => ({ id, name, amount, isReserved }));
 
 describe("payday state machine", () => {
   it("implements the complete versioned workflow matrix and terminal closure", () => {
@@ -79,29 +80,34 @@ describe("payday state machine", () => {
   });
 
   it("builds a declarative owner-scoped atomic confirmation plan and deterministic retry", () => {
-    const input = { userId: ids.owner, idempotencyKey: "payday-confirm-2026-08-29", cycle: proposedCycle, event: "allocate_confirm" as const, expectedVersion: 4, allocations };
+    const input = { userId: ids.owner, idempotencyKey: "payday-confirm-2026-08-29", cycle: proposedCycle, event: "allocate_confirm" as const, expectedVersion: 4, allocations: confirmationAllocations };
     const command = createPaydayWriteCommand(input);
     const retry = createPaydayWriteCommand(input);
 
     expect(command).toMatchObject({
       cycle: { id: ids.cycle, userId: ids.owner, expectedVersion: 4, nextState: "CONFIRMED", nextVersion: 5 },
       allocations: [
-        { operation: "UPSERT", id: ids.allocation, paydayCycleId: ids.cycle, isReserved: true, isRepresented: false, expectedVersion: 2 },
-        { operation: "UPSERT", id: ids.allocationTwo, paydayCycleId: ids.cycle, isReserved: false, isRepresented: false, expectedVersion: 3 },
+        { operation: "CREATE", id: ids.allocation, paydayCycleId: ids.cycle, isReserved: true, isRepresented: false },
+        { operation: "CREATE", id: ids.allocationTwo, paydayCycleId: ids.cycle, isReserved: false, isRepresented: false },
       ],
-      audit: { action: "payday.allocation_confirmed", userId: ids.owner, entityId: ids.cycle },
-      outbox: { type: "payday.allocation_confirmed", idempotencyKey: "payday-confirm-2026-08-29", idempotency: { uniqueConstraint: "OutboxEvent.idempotencyKey", key: "payday-confirm-2026-08-29" } },
+      audit: { userId: ids.owner, entityType: "PaydayCycle", entityId: ids.cycle, action: "payday.allocation_confirmed", data: { expectedVersion: 4, nextVersion: 5 } },
+      outbox: { userId: ids.owner, type: "payday.allocation_confirmed", aggregateType: "PaydayCycle", aggregateId: ids.cycle, expectedState: "PROPOSED", idempotencyKey: "payday-confirm-2026-08-29", payload: { allocationIds: [ids.allocation, ids.allocationTwo] }, idempotency: { uniqueConstraint: "OutboxEvent.idempotencyKey", key: "payday-confirm-2026-08-29" } },
     });
+    expect(command.cycle).toMatchObject({ aggregate: "payday_cycle", expectedState: "PROPOSED" });
+    expect(command.allocations.every((item) => item.operation === "CREATE" && !Object.hasOwn(item, "expectedVersion") && !Object.hasOwn(item, "nextVersion"))).toBe(true);
     expect(command).toEqual(retry);
     expect(JSON.stringify(command)).not.toMatch(/payment|transfer/i);
   });
 
   it("rejects malformed commands, dates, owner mismatches, and stale confirmation snapshots", () => {
-    const input = { userId: ids.owner, idempotencyKey: "payday-confirm-2", cycle: proposedCycle, event: "allocate_confirm" as const, expectedVersion: 4, allocations };
+    const input = { userId: ids.owner, idempotencyKey: "payday-confirm-2", cycle: proposedCycle, event: "allocate_confirm" as const, expectedVersion: 4, allocations: confirmationAllocations };
     expect(() => createPaydayWriteCommand({ ...input, userId: ids.otherOwner, cycle: { ...proposedCycle, userId: ids.owner } })).toThrow("owner");
     expect(() => createPaydayWriteCommand({ ...input, cycle: { ...proposedCycle, version: 3 } })).toThrow("stale");
     expect(() => createPaydayWriteCommand({ ...input, idempotencyKey: "" })).toThrow();
     expect(() => createPaydayWriteCommand({ ...input, cycle: { ...proposedCycle, id: "not-a-uuid", paydayDate: "2026-02-29" } })).toThrow();
     expect(() => createPaydayWriteCommand({ ...input, event: "not-an-event" })).toThrow();
+    expect(() => createPaydayWriteCommand({ ...input, allocations: [{ ...confirmationAllocations[0], version: 1 }] })).toThrow();
+    expect(() => createPaydayWriteCommand({ ...input, allocations: [{ ...confirmationAllocations[0], paydayCycleId: ids.otherOwner }] })).toThrow();
+    expect(() => createPaydayWriteCommand({ ...input, allocations: [{ ...confirmationAllocations[0], isRepresented: true }] })).toThrow();
   });
 });

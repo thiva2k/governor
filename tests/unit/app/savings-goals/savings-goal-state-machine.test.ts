@@ -13,12 +13,32 @@ const ids = {
   settings: "77777777-7777-4777-8777-777777777777",
 } as const;
 
-const goal = { id: ids.goal, userId: ids.owner, state: "ACTIVE" as const, version: 6 };
+const goal = { id: ids.goal, userId: ids.owner, state: "ACTIVE" as const, version: 6, milestoneCount: 3 };
 const milestones = [
-  { id: ids.first, amount: "100.00", state: "ELIGIBLE" as const, version: 3 },
-  { id: ids.second, amount: "250.00", state: "LOCKED" as const, version: 4 },
-  { id: ids.third, amount: "500.00", state: "LOCKED" as const, version: 5 },
+  { id: ids.first, savingsGoalId: ids.goal, amount: "100.00", state: "ELIGIBLE" as const, version: 3, expectedVersion: 3 },
+  { id: ids.second, savingsGoalId: ids.goal, amount: "250.00", state: "LOCKED" as const, version: 4, expectedVersion: 4 },
+  { id: ids.third, savingsGoalId: ids.goal, amount: "500.00", state: "LOCKED" as const, version: 5, expectedVersion: 5 },
 ] as const;
+
+function reviewInput(overrides: Record<string, unknown> = {}) {
+  return {
+    command: {
+      userId: ids.owner,
+      goalId: ids.goal,
+      milestoneId: ids.first,
+      idempotencyKey: "review-first",
+      reviewedAt: "2026-08-29T10:00:00.000Z",
+      expectedGoalVersion: 6,
+      expectedMilestoneVersion: 3,
+    },
+    snapshot: {
+      currentAmount: "100.00",
+      goal,
+      milestones: [{ ...milestones[0], state: "REACHED_PENDING_REVIEW" }, milestones[1], milestones[2]],
+    },
+    ...overrides,
+  };
+}
 
 describe("savings-goal milestone state machine", () => {
   it("uses caller-supplied editable ordered milestones and makes only the first unfinished milestone eligible", () => {
@@ -39,42 +59,34 @@ describe("savings-goal milestone state machine", () => {
   });
 
   it("manually unlocks the reviewed milestone, atomically exposes the next, and completes the final goal", () => {
-    const command = createMilestoneReviewCommand({
-      userId: ids.owner,
-      idempotencyKey: "review-first",
-      reviewedAt: "2026-08-29T10:00:00.000Z",
-      currentAmount: "100.00",
-      expectedGoalVersion: 6,
-      expectedMilestoneVersion: 3,
-      expectedNextMilestoneVersion: 4,
-      goal,
-      milestone: { ...milestones[0], state: "REACHED_PENDING_REVIEW" },
-      nextMilestone: milestones[1],
-    });
+    const firstReview = reviewInput();
+    const command = createMilestoneReviewCommand(firstReview.command, firstReview.snapshot);
     expect(command).toMatchObject({
       milestones: [
-        { id: ids.first, userId: ids.owner, expectedVersion: 3, nextState: "UNLOCKED", nextVersion: 4, reviewedAt: "2026-08-29T10:00:00.000Z" },
-        { id: ids.second, userId: ids.owner, expectedVersion: 4, nextState: "ELIGIBLE", nextVersion: 5 },
+        { id: ids.first, savingsGoalId: ids.goal, owner: { relation: "SavingsGoal.userId", userId: ids.owner }, expectedVersion: 3, expectedState: "REACHED_PENDING_REVIEW", nextState: "UNLOCKED", nextVersion: 4, reviewedAt: "2026-08-29T10:00:00.000Z" },
+        { id: ids.second, savingsGoalId: ids.goal, owner: { relation: "SavingsGoal.userId", userId: ids.owner }, expectedVersion: 4, expectedState: "LOCKED", nextState: "ELIGIBLE", nextVersion: 5 },
       ],
-      audit: { action: "savings_goal.milestone_reviewed", userId: ids.owner, entityId: ids.goal },
-      outbox: { type: "savings_goal.milestone_reviewed", idempotencyKey: "review-first" },
+      audit: { userId: ids.owner, entityType: "SavingsGoal", entityId: ids.goal, action: "savings_goal.milestone_reviewed", data: { milestoneId: ids.first } },
+      outbox: { userId: ids.owner, type: "savings_goal.milestone_reviewed", aggregateType: "SavingsGoal", aggregateId: ids.goal, expectedState: "ACTIVE", idempotencyKey: "review-first", payload: { milestoneId: ids.first } },
     });
 
-    const final = createMilestoneReviewCommand({
-      userId: ids.owner, idempotencyKey: "review-final", reviewedAt: "2026-08-29T10:00:00.000Z", currentAmount: "500.00", expectedGoalVersion: 6, expectedMilestoneVersion: 5,
-      goal, milestone: { ...milestones[2], state: "REACHED_PENDING_REVIEW" },
-    });
-    expect(final.goal).toEqual({ id: ids.goal, userId: ids.owner, expectedVersion: 6, nextState: "COMPLETED", nextVersion: 7 });
+    const finalReview = reviewInput({ command: { ...reviewInput().command, idempotencyKey: "review-final", milestoneId: ids.third, expectedMilestoneVersion: 5 }, snapshot: { currentAmount: "500.00", goal, milestones: [{ ...milestones[0], state: "UNLOCKED", reviewedAt: "2026-08-29T09:00:00.000Z" }, { ...milestones[1], state: "UNLOCKED", reviewedAt: "2026-08-29T09:30:00.000Z" }, { ...milestones[2], state: "REACHED_PENDING_REVIEW" }] } });
+    const final = createMilestoneReviewCommand(finalReview.command, finalReview.snapshot);
+    expect(final.goal).toEqual({ aggregate: "savings_goal", id: ids.goal, userId: ids.owner, expectedVersion: 6, expectedState: "ACTIVE", nextState: "COMPLETED", nextVersion: 7 });
   });
 
   it("rejects manual review before target, wrong lifecycle order, stale snapshots, malformed instants, and owner crossover", () => {
-    const input = { userId: ids.owner, idempotencyKey: "review-guards", reviewedAt: "2026-08-29T10:00:00.000Z", currentAmount: "100.00", expectedGoalVersion: 6, expectedMilestoneVersion: 3, expectedNextMilestoneVersion: 4, goal, milestone: { ...milestones[0], state: "REACHED_PENDING_REVIEW" }, nextMilestone: milestones[1] };
-    expect(() => createMilestoneReviewCommand({ ...input, currentAmount: "99.99" })).toThrow("target");
-    expect(() => createMilestoneReviewCommand({ ...input, milestone: { ...input.milestone, state: "ELIGIBLE" } })).toThrow("not allowed");
-    expect(() => createMilestoneReviewCommand({ ...input, goal: { ...goal, userId: ids.otherOwner } })).toThrow("owner");
-    expect(() => createMilestoneReviewCommand({ ...input, goal: { ...goal, version: 5 } })).toThrow("stale");
-    expect(() => createMilestoneReviewCommand({ ...input, reviewedAt: "2026-08-29T10:00:00+05:30" })).toThrow();
-    expect(() => createMilestoneReviewCommand({ ...input, nextMilestone: { ...milestones[1], state: "REACHED_PENDING_REVIEW" } })).toThrow("next");
+    const input = reviewInput({ idempotencyKey: "review-guards" });
+    expect(() => createMilestoneReviewCommand(input.command, { ...input.snapshot, currentAmount: "99.99" })).toThrow("target");
+    expect(() => createMilestoneReviewCommand(input.command, { ...input.snapshot, milestones: [{ ...milestones[0], state: "ELIGIBLE" }, milestones[1], milestones[2]] })).toThrow("not allowed");
+    expect(() => createMilestoneReviewCommand(input.command, { ...input.snapshot, goal: { ...goal, userId: ids.otherOwner } })).toThrow("owner");
+    expect(() => createMilestoneReviewCommand({ ...input.command, expectedGoalVersion: 5 }, input.snapshot)).toThrow("stale");
+    expect(() => createMilestoneReviewCommand({ ...input.command, reviewedAt: "2026-08-29T10:00:00+05:30" }, input.snapshot)).toThrow();
+    expect(() => createMilestoneReviewCommand(input.command, { ...input.snapshot, milestones: [{ ...milestones[0], state: "REACHED_PENDING_REVIEW" }, { ...milestones[1], state: "REACHED_PENDING_REVIEW" }, milestones[2]] })).toThrow("later");
+    expect(() => createMilestoneReviewCommand(input.command, { ...input.snapshot, milestones: input.snapshot.milestones.slice(0, 1) })).toThrow("complete");
+    expect(() => createMilestoneReviewCommand(input.command, { ...input.snapshot, milestones: [{ ...milestones[0], savingsGoalId: ids.otherOwner, state: "REACHED_PENDING_REVIEW" }, milestones[1], milestones[2]] })).toThrow("goal");
+    expect(() => createMilestoneReviewCommand({ ...input.command, expectedMilestoneVersion: 2 }, input.snapshot)).toThrow("stale");
+    expect(() => createMilestoneReviewCommand({ ...input.command, milestoneId: ids.third }, input.snapshot)).toThrow("first unfinished");
   });
 
   it("uses a settings-only versioned CAS for protected visibility without affecting financial inputs", () => {
@@ -82,8 +94,8 @@ describe("savings-goal milestone state machine", () => {
     const command = createProtectedSavingsVisibilityCommand(input);
     expect(command).toEqual({
       settings: { id: ids.settings, userId: ids.owner, expectedVersion: 2, protectedSavingsHidden: false, nextVersion: 3 },
-      audit: { action: "settings.protected_savings_visibility_changed", userId: ids.owner, entityId: ids.settings },
-      outbox: { type: "settings.protected_savings_visibility_changed", aggregateId: ids.settings, idempotencyKey: "show-savings", idempotency: { uniqueConstraint: "OutboxEvent.idempotencyKey", key: "show-savings" } },
+      audit: { userId: ids.owner, entityType: "UserSettings", entityId: ids.settings, action: "settings.protected_savings_visibility_changed", data: { protectedSavingsHidden: false } },
+      outbox: { userId: ids.owner, type: "settings.protected_savings_visibility_changed", aggregateType: "UserSettings", aggregateId: ids.settings, idempotencyKey: "show-savings", payload: { protectedSavingsHidden: false }, idempotency: { uniqueConstraint: "OutboxEvent.idempotencyKey", key: "show-savings" } },
     });
     expect(() => createProtectedSavingsVisibilityCommand({ ...input, settings: { ...input.settings, version: 1 } })).toThrow("stale");
     expect(() => createProtectedSavingsVisibilityCommand({ ...input, settings: { ...input.settings, userId: ids.otherOwner } })).toThrow("owner");
