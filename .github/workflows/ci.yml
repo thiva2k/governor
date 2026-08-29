@@ -4,7 +4,8 @@ on:
   pull_request:
   push:
     branches:
-      - feat/governor-mvp
+      - main
+      - "feat/**"
 
 jobs:
   verify:
@@ -24,7 +25,7 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
       - name: Install Playwright browser
-        run: pnpm exec playwright install chromium
+        run: pnpm exec playwright install --with-deps chromium
       - name: Lint
         run: pnpm lint
       - name: Type check

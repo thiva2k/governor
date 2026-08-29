@@ -4,18 +4,7 @@ const NodeEnv = z.enum(["development", "test", "production"]).default("developme
 
 const envSchema = z.object({
   NODE_ENV: NodeEnv,
-  DATABASE_URL: z.string().optional(),
-  DIRECT_URL: z.string().optional(),
-  AUTH_SECRET: z.string().optional(),
-  NEXTAUTH_SECRET: z.string().optional(),
-  NEXTAUTH_URL: z.string().url().optional(),
-  GITHUB_ID: z.string().optional(),
-  GITHUB_SECRET: z.string().optional(),
-  APP_BASE_URL: z.string().url().default("http://localhost:3000"),
-  VERCEL_ENV: z.string().optional(),
-  QSTASH_TOKEN: z.string().optional(),
-  QSTASH_URL: z.string().url().optional(),
-  PRISMA_CLIENT_ENGINE_TYPE: z.string().optional(),
+  DATABASE_URL: z.string().min(1).optional(),
 });
 
 const parsed = envSchema.safeParse(process.env);

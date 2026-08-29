@@ -14,7 +14,6 @@
     "isolatedModules": true,
     "jsx": "preserve",
     "esModuleInterop": true,
-    "baseUrl": ".",
     "paths": {
       "@/*": ["./src/*"]
     },
@@ -25,8 +24,6 @@
       }
     ],
     "forceConsistentCasingInFileNames": true
-    ,
-    "ignoreDeprecations": "6.0"
   },
   "include": [
     "next-env.d.ts",

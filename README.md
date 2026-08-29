@@ -29,6 +29,8 @@ Foundation scaffold for the Governor MVP.
 - `next lint` is no longer used in this baseline because Next 16 removed it.
 - Tailwind CSS 4 is wired via `@tailwindcss/postcss`.
 - ESLint uses flat config (`eslint.config.mjs`) and `eslint .`.
+- Prisma 7 reads `DATABASE_URL` from `prisma.config.ts`; the schema uses the
+  `prisma-client` generator with an explicit generated-client output path.
 - Playwright is configured to launch a Next server during tests and execute a mobile
   browser baseline smoke check on `/`.
 - Empty integration and component suites are allowed to pass during this task
@@ -36,5 +38,6 @@ Foundation scaffold for the Governor MVP.
 
 ## Environment
 
-Copy `.env.example` to `.env.local` and replace placeholders with real values
-before running authenticated features.
+Copy `.env.example` to `.env` and replace its placeholders before using Prisma.
+Authentication and job-provider variables are introduced with their respective
+features, rather than predeclared by this foundation task.
