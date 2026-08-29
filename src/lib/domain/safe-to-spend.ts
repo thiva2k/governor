@@ -54,7 +54,7 @@ export interface SafeToSpendCalculation {
 
 const zero = (): MoneyValue => MoneyValue.parse("0.00");
 const isNegative = (amount: MoneyValue): boolean => amount.raw.startsWith("-") && amount.raw !== "-0.00";
-const isOpenRecurringState = (state: RecurringOccurrenceState): boolean => ["DUE", "OPEN", "PARTIAL", "OVERDUE"].includes(state);
+const isUnpaidRecurringState = (state: RecurringOccurrenceState): boolean => !["PAID", "SKIPPED", "CANCELLED"].includes(state);
 const isOpenAllocationState = (state: PaydayAllocationState): boolean => ["CONFIRMED", "RESERVED", "PARTIALLY_CONSUMED"].includes(state);
 
 function assertNonNegative(amount: MoneyValue, label: string): void {
@@ -64,7 +64,16 @@ function assertNonNegative(amount: MoneyValue, label: string): void {
 }
 
 function assertLocalDate(value: string, label: string): void {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || Number.isNaN(Date.parse(`${value}T00:00:00Z`))) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (match === null) {
+    throw new TypeError(`${label} must be a valid local date`);
+  }
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const leapYear = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  const daysInMonth = [31, leapYear ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  if (month < 1 || month > 12 || day < 1 || day > daysInMonth[month - 1]) {
     throw new TypeError(`${label} must be a valid local date`);
   }
 }
@@ -133,7 +142,7 @@ export function calculateSafeToSpend(input: SafeToSpendInput): SafeToSpendCalcul
     .filter((posting) => activePosting(posting) && posting.status === "PENDING")
     .reduce((total, posting) => total.add(postingImpact(posting)), zero());
   const recurringEncumbrances = recurringOccurrences
-    .filter((occurrence) => (occurrence.priority === "ESSENTIAL" || occurrence.priority === "IMPORTANT") && isOpenRecurringState(occurrence.state) && occurrence.dueLocalDate <= input.nextSalaryLocalDate)
+    .filter((occurrence) => (occurrence.priority === "ESSENTIAL" || occurrence.priority === "IMPORTANT") && isUnpaidRecurringState(occurrence.state) && occurrence.remainingAmount.raw !== "0.00" && occurrence.dueLocalDate <= input.nextSalaryLocalDate)
     .reduce((total, occurrence) => total.add(occurrence.remainingAmount), zero());
   const reservationEncumbrances = paydayAllocations
     .filter((allocation) => isOpenAllocationState(allocation.state) && !allocation.representedByClearedPosting)

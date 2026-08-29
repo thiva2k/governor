@@ -1,26 +1,22 @@
 import {
   calculateSafeToSpend,
   safeToSpendFingerprint,
-  type PaydayAllocationState,
-  type RecurringOccurrenceState,
-  type RecurringPriority,
-  type SafeToSpendDirection,
   type SafeToSpendInput,
-  type SafeToSpendPostingStatus,
-  type SafeToSpendTransactionState,
 } from "../../domain/safe-to-spend";
 import { MoneyValue } from "../../domain/money";
 
 interface SourceSnapshot {
-  readonly ownerId: string;
-  readonly periodId: string;
-  readonly sourceVersion: string;
+  readonly userId: string;
+  readonly periodKey: string;
+  readonly sourceVersion: number;
   readonly nextSalaryLocalDate: string;
 }
 
 interface CurrentMarker {
   readonly version: number;
-  readonly sourceVersion: string;
+  readonly userId: string;
+  readonly periodKey: string;
+  readonly sourceVersion: number;
   readonly resultFingerprint: string;
 }
 
@@ -28,11 +24,12 @@ export interface SafeToSpendRecomputeCommand {
   readonly result: Record<keyof ReturnType<typeof calculateSafeToSpend>, string>;
   readonly marker: {
     readonly operation: "CREATE" | "UPDATE" | "NOOP";
-    readonly ownerId: string;
-    readonly periodId: string;
+    readonly userId: string;
+    readonly periodKey: string;
+    readonly version: number;
     readonly expectedVersion: number;
     readonly nextVersion: number;
-    readonly sourceVersion: string;
+    readonly sourceVersion: number;
     readonly resultFingerprint: string;
   };
 }
@@ -59,6 +56,12 @@ function version(value: unknown, label: string): number {
   return value;
 }
 
+function enumValue<T extends string>(value: unknown, label: string, allowed: readonly T[]): T {
+  const candidate = string(value, label);
+  if (!allowed.includes(candidate as T)) throw new TypeError(`${label} is invalid`);
+  return candidate as T;
+}
+
 function money(value: unknown, label: string): MoneyValue {
   try {
     return MoneyValue.parse(value);
@@ -76,9 +79,9 @@ function values(value: unknown, label: string): readonly ObjectValue[] {
 function snapshot(value: unknown): SourceSnapshot {
   const input = object(value, "Snapshot");
   return {
-    ownerId: string(input.ownerId, "Snapshot owner id"),
-    periodId: string(input.periodId, "Snapshot period id"),
-    sourceVersion: string(input.sourceVersion, "Snapshot source version"),
+    userId: string(input.userId, "Snapshot user id"),
+    periodKey: string(input.periodKey, "Snapshot period key"),
+    sourceVersion: version(input.sourceVersion, "Snapshot source version"),
     nextSalaryLocalDate: string(input.nextSalaryLocalDate, "Snapshot next salary local date"),
   };
 }
@@ -88,7 +91,9 @@ function marker(value: unknown): CurrentMarker | null {
   const input = object(value, "Marker");
   return {
     version: version(input.version, "Marker version"),
-    sourceVersion: string(input.sourceVersion, "Marker source version"),
+    userId: string(input.userId, "Marker user id"),
+    periodKey: string(input.periodKey, "Marker period key"),
+    sourceVersion: version(input.sourceVersion, "Marker source version"),
     resultFingerprint: string(input.resultFingerprint, "Marker result fingerprint"),
   };
 }
@@ -101,21 +106,21 @@ function toDomainInput(input: ObjectValue, source: SourceSnapshot): SafeToSpendI
       accountId: string(posting.accountId, "Posting account id"),
       isSpendingAccount: boolean(posting.isSpendingAccount, "Posting spending account flag"),
       amount: money(posting.amount, "Posting amount"),
-      direction: string(posting.direction, "Posting direction") as SafeToSpendDirection,
-      status: string(posting.status, "Posting status") as SafeToSpendPostingStatus,
-      transactionState: string(posting.transactionState, "Posting transaction state") as SafeToSpendTransactionState,
+      direction: enumValue(posting.direction, "Posting direction", ["DEBIT", "CREDIT"]),
+      status: enumValue(posting.status, "Posting status", ["PENDING", "CLEARED", "FAILED", "CANCELLED"]),
+      transactionState: enumValue(posting.transactionState, "Posting transaction state", ["PENDING", "POSTED", "VOIDED", "REVERSED", "AMENDED"]),
       ...(posting.transactionKind === undefined ? {} : { transactionKind: string(posting.transactionKind, "Posting transaction kind") }),
     })),
     recurringOccurrences: values(input.recurringOccurrences, "Recurring occurrences").map((occurrence) => ({
       id: string(occurrence.id, "Recurring occurrence id"),
-      priority: string(occurrence.priority, "Recurring occurrence priority") as RecurringPriority,
-      state: string(occurrence.state, "Recurring occurrence state") as RecurringOccurrenceState,
+      priority: enumValue(occurrence.priority, "Recurring occurrence priority", ["ESSENTIAL", "IMPORTANT", "OPTIONAL"]),
+      state: enumValue(occurrence.state, "Recurring occurrence state", ["PLANNED", "GENERATED", "DUE", "OPEN", "PARTIAL", "OVERDUE", "PAID", "SKIPPED", "CANCELLED"]),
       dueLocalDate: string(occurrence.dueLocalDate, "Recurring occurrence due local date"),
       remainingAmount: money(occurrence.remainingAmount, "Recurring occurrence remaining amount"),
     })),
     paydayAllocations: values(input.paydayAllocations, "Payday allocations").map((allocation) => ({
       id: string(allocation.id, "Payday allocation id"),
-      state: string(allocation.state, "Payday allocation state") as PaydayAllocationState,
+      state: enumValue(allocation.state, "Payday allocation state", ["PROPOSED", "CONFIRMED", "RESERVED", "PARTIALLY_CONSUMED", "CONSUMED", "CANCELLED", "REVERSED"]),
       remainingAmount: money(allocation.remainingAmount, "Payday allocation remaining amount"),
       representedByClearedPosting: boolean(allocation.representedByClearedPosting, "Payday allocation represented flag"),
     })),
@@ -140,14 +145,19 @@ export function createSafeToSpendRecomputeCommand(value: unknown): SafeToSpendRe
   const domainInput = toDomainInput(input, source);
   const calculation = calculateSafeToSpend(domainInput);
   const result = serialize(calculation);
-  const resultFingerprint = JSON.stringify({ ownerId: source.ownerId, periodId: source.periodId, sourceVersion: source.sourceVersion, calculation: safeToSpendFingerprint(domainInput, calculation) });
-  const unchanged = currentMarker !== null && currentMarker.sourceVersion === source.sourceVersion && currentMarker.resultFingerprint === resultFingerprint;
-  const operation = currentMarker === null ? "CREATE" : unchanged ? "NOOP" : "UPDATE";
+  const resultFingerprint = JSON.stringify({ userId: source.userId, periodKey: source.periodKey, sourceVersion: source.sourceVersion, calculation: safeToSpendFingerprint(domainInput, calculation) });
+  if (currentMarker !== null && currentMarker.userId !== source.userId) throw new RangeError("Current marker user scope does not match snapshot");
+  if (currentMarker !== null && currentMarker.periodKey !== source.periodKey) throw new RangeError("Current marker period scope does not match snapshot");
+  if (currentMarker !== null && source.sourceVersion < currentMarker.sourceVersion) throw new RangeError("stale source version");
+  if (currentMarker !== null && source.sourceVersion === currentMarker.sourceVersion && currentMarker.resultFingerprint !== resultFingerprint) {
+    throw new RangeError("inconsistent snapshot for source version");
+  }
+  const operation = currentMarker === null ? "CREATE" : source.sourceVersion === currentMarker.sourceVersion ? "NOOP" : "UPDATE";
   const expectedVersion = currentMarker?.version ?? 0;
   const nextVersion = operation === "NOOP" ? expectedVersion : expectedVersion + 1;
 
   return Object.freeze({
     result,
-    marker: Object.freeze({ operation, ownerId: source.ownerId, periodId: source.periodId, expectedVersion, nextVersion, sourceVersion: source.sourceVersion, resultFingerprint }),
+    marker: Object.freeze({ operation, userId: source.userId, periodKey: source.periodKey, version: nextVersion, expectedVersion, nextVersion, sourceVersion: source.sourceVersion, resultFingerprint }),
   });
 }
