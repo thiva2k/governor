@@ -460,6 +460,7 @@ model Notification {
   idempotencyKey     String                 @unique
   isRoutine          Boolean                @default(false)
   isCritical         Boolean                @default(false)
+  routineKey         String?                @unique
   payload            Json
   createdAt          DateTime               @default(now()) @db.Timestamptz(3)
   updatedAt          DateTime               @updatedAt @db.Timestamptz(3)
@@ -649,6 +650,7 @@ model PushSubscription {
   endpoint  String   @unique
   p256dh    String
   auth      String
+  version   Int      @default(0)
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
