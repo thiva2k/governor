@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server";
+import { unstable_doesMiddlewareMatch } from "next/experimental/testing/server";
 import { describe, expect, it, vi } from "vitest";
 
 import { isPublicPath, protectedProxy } from "../../../src/lib/auth/proxy";
@@ -54,5 +55,25 @@ describe("auth proxy boundary", () => {
     const rootProxy = await import("../../../proxy");
 
     expect(rootProxy.proxy).toBe(protectedProxy);
+  });
+
+  it.each([
+    ["/api/auth", false],
+    ["/api/auth/callback/github", false],
+    ["/api/authentication", true],
+    ["/api/authz/roles", true],
+    ["/", true],
+    ["/transactions", true],
+    ["/api/financial/transactions", true],
+    ["/_next/static/chunks/app.js", false],
+    ["/_next/image?url=%2Ficon.png", false],
+    ["/icons/icon-192.png", false],
+    ["/manifest.webmanifest", false],
+  ])("matches root proxy config for %s: %s", async (url, expected) => {
+    vi.resetModules();
+    vi.doMock("../../../auth", () => ({ auth: (handler: unknown) => handler }));
+    const { config } = await import("../../../proxy");
+
+    expect(unstable_doesMiddlewareMatch({ config, nextConfig: {}, url })).toBe(expected);
   });
 });
