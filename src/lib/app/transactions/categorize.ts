@@ -6,7 +6,7 @@ import {
 } from "../../domain/merchant-rule";
 
 type FallbackCategoryKey = "transport" | "foodDelivery" | "subscriptions";
-type ClassificationMatchType = MerchantRuleMatchType | "FALLBACK";
+type ClassificationMatchType = MerchantRuleMatchType | "FALLBACK" | "MANUAL";
 
 export interface OwnerCategoryKeyMap {
   readonly userId: string;
@@ -25,6 +25,11 @@ export interface CategorizeMerchantInput {
   readonly merchant: string | null | undefined;
   readonly rules: readonly MerchantRuleSnapshot[];
   readonly categoryKeys: OwnerCategoryKeyMap;
+  readonly posting: {
+    readonly userId: string;
+    readonly categoryId: string | null;
+    readonly manuallyReviewed: boolean;
+  };
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -34,20 +39,27 @@ const confidence: Readonly<Record<ClassificationMatchType, MerchantClassificatio
   CONTAINS: "0.8000",
   REGEX: "0.6000",
   FALLBACK: "0.5000",
+  MANUAL: "1.0000",
 };
+
+function createdAtEpoch(createdAt: string): number | null {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?(?:Z|[+-]\d{2}:\d{2})$/.test(createdAt)) return null;
+  const epoch = Date.parse(createdAt);
+  return Number.isNaN(epoch) ? null : epoch;
+}
 
 function canUseRule(rule: MerchantRuleSnapshot, userId: string): boolean {
   return rule.userId === userId
     && UUID.test(rule.id)
     && (rule.categoryId === null ? rule.categoryUserId === null : UUID.test(rule.categoryId) && rule.categoryUserId === userId)
     && Number.isInteger(rule.priority)
-    && !Number.isNaN(Date.parse(rule.createdAt));
+    && createdAtEpoch(rule.createdAt) !== null;
 }
 
 function compareRules(left: MerchantRuleSnapshot, right: MerchantRuleSnapshot): number {
   return precedence[left.matchType] - precedence[right.matchType]
     || left.priority - right.priority
-    || left.createdAt.localeCompare(right.createdAt)
+    || createdAtEpoch(left.createdAt)! - createdAtEpoch(right.createdAt)!
     || left.id.localeCompare(right.id);
 }
 
@@ -73,6 +85,11 @@ function fallback(normalizedMerchant: string, categoryIds: OwnerCategoryKeyMap["
 }
 
 export function categorizeMerchant(input: CategorizeMerchantInput): MerchantClassification | null {
+  if (input.posting.userId !== input.userId) return null;
+  if (input.posting.manuallyReviewed) {
+    if (input.posting.categoryId !== null && !UUID.test(input.posting.categoryId)) return null;
+    return { ruleId: null, categoryId: input.posting.categoryId, matchType: "MANUAL", confidence: confidence.MANUAL };
+  }
   const normalizedMerchant = typeof input.merchant === "string" ? normalizeMerchant(input.merchant) : null;
   if (normalizedMerchant === null || !validCategoryKeys(input.userId, input.categoryKeys)) return null;
 

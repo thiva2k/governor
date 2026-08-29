@@ -26,18 +26,28 @@ export function normalizeMerchant(value: string): string | null {
   return normalized === "" ? null : normalized;
 }
 
-function hasUnsafeQuantifier(source: string): boolean {
-  const quantifier = "(?:\\*|\\+|\\?|\\{\\d+(?:,\\d*)?\\})";
-  return new RegExp(`${quantifier}\\s*${quantifier}`).test(source)
-    || new RegExp(`\\((?:[^()\\\\]|\\\\.)*\\)\\s*${quantifier}`).test(source);
-}
-
 function passesSafeRegexPolicy(source: string): boolean {
-  return source.length > 0
-    && source.length <= 200
-    && !/\\[1-9]/.test(source)
-    && !/\(\?(?!:)/.test(source)
-    && !hasUnsafeQuantifier(source);
+  if (source.length === 0 || source.length > 200) return false;
+  let inCharacterClass = false;
+  for (let index = 0; index < source.length; index += 1) {
+    const character = source[index]!;
+    if (character === "\\") {
+      const escaped = source[index + 1];
+      if (escaped === undefined || /[1-9]/.test(escaped)) return false;
+      index += 1;
+      continue;
+    }
+    if (inCharacterClass) {
+      if (character === "]") inCharacterClass = false;
+      continue;
+    }
+    if (character === "[") {
+      inCharacterClass = true;
+      continue;
+    }
+    if ("*+?{}().".includes(character)) return false;
+  }
+  return !inCharacterClass;
 }
 
 export function validateSafeRegex(source: string): boolean {

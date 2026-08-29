@@ -21,6 +21,15 @@ export interface CategoryOverrideSnapshot {
     readonly manuallyReviewedAt: string | null;
   };
   readonly category: { readonly id: string; readonly userId: string };
+  readonly priorOverride: {
+    readonly userId: string;
+    readonly postingId: string;
+    readonly categoryId: string;
+    readonly idempotencyKey: string;
+    readonly reason: string;
+    readonly reviewedAt: string;
+    readonly outboxKey: string;
+  } | null;
 }
 
 export interface CategoryOverrideWriteCommand {
@@ -57,6 +66,16 @@ export interface CategoryOverrideNoop {
   readonly idempotencyKey: string;
 }
 
+export interface CategoryOverrideReplay {
+  readonly kind: "REPLAY";
+  readonly postingId: string;
+  readonly idempotencyKey: string;
+  readonly outboxKey: string;
+  readonly posting: null;
+  readonly audit: null;
+  readonly outbox: null;
+}
+
 function isUtcInstant(value: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(value)) return false;
   const date = new Date(value);
@@ -71,11 +90,26 @@ function assertCommand(value: CategoryOverrideInput): void {
   if (!isUtcInstant(value.reviewedAt)) throw new TypeError("Override reviewedAt must be a UTC instant");
 }
 
+function replayPersistedOverride(input: CategoryOverrideInput, snapshot: CategoryOverrideSnapshot): CategoryOverrideReplay | null {
+  const prior = snapshot.priorOverride;
+  if (prior === null || prior.idempotencyKey !== input.idempotencyKey) return null;
+  if (prior.userId !== input.userId
+    || prior.postingId !== input.postingId
+    || prior.categoryId !== input.categoryId
+    || prior.reason !== input.reason
+    || prior.reviewedAt !== input.reviewedAt) {
+    throw new RangeError("Override idempotency key payload mismatch");
+  }
+  return { kind: "REPLAY", postingId: input.postingId, idempotencyKey: input.idempotencyKey, outboxKey: prior.outboxKey, posting: null, audit: null, outbox: null };
+}
+
 export function createCategoryOverrideCommand(
   input: CategoryOverrideInput,
   snapshot: CategoryOverrideSnapshot,
-): CategoryOverrideWriteCommand | CategoryOverrideNoop {
+): CategoryOverrideWriteCommand | CategoryOverrideNoop | CategoryOverrideReplay {
   assertCommand(input);
+  const replay = replayPersistedOverride(input, snapshot);
+  if (replay !== null) return replay;
   if (snapshot.posting.id !== input.postingId || snapshot.category.id !== input.categoryId) throw new RangeError("Override snapshot ids do not match command");
   if (snapshot.posting.userId !== input.userId || snapshot.category.userId !== input.userId) throw new RangeError("Override owner mismatch");
   if (snapshot.posting.version !== input.expectedPostingVersion) throw new RangeError("Override posting version is stale");
