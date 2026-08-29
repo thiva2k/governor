@@ -99,3 +99,25 @@ normal next build: pass
 The migration was deployed from an empty disposable PostgreSQL 16 database and `prisma migrate status` reported the schema current. The database test verifies same-batch rejection, cross-batch rejection for the same provider/account key, one-winner concurrent insert behavior, and acceptance for a separate owner's account.
 
 `next build --webpack` remains blocked by the pinned Next 16.3.3 + TypeScript 6 `--showConfig` compatibility failure; the normal production build is successful.
+
+## Final correction — collision preservation
+
+### Commit trail
+
+1. `4c1c3e1855958df2bd88cd5bc5703c1783650212` — `test(import): require claim conflict persistence` (tests-only RED)
+2. `34ee4936f536d2a857246bf650a3cf5176bd8588` — `fix(import): persist dedupe conflicts` (GREEN)
+
+### Final data model
+
+- `ImportRow.accountId` and source `dedupeKey` are non-null. The final migration rejects NULL values, closing nullable-unique bypasses.
+- `dedupeClaimKey` is separate and nullable. Claiming states (`PARSED`, `PENDING_RECONCILIATION`, `IMPORTED`) must carry it; review/non-claiming states must not, enforced by a PostgreSQL check constraint.
+- Unique indexes apply only to the claim key: per batch and per provider/account namespace. Source collision rows retain their non-null `dedupeKey` but persist as `CONFLICT` with no claim.
+- `persistImportRowWithDedupeClaim` uses one PostgreSQL transaction and `INSERT ... ON CONFLICT DO NOTHING`; a contention atomically maps to creation of the durable `CONFLICT` row instead of a rejected/lost import row.
+
+### Final verification
+
+- Fresh PostgreSQL 16 migration deploy/status: pass.
+- Focused import integration: 4 passed, including same-batch and cross-batch conflicts, concurrent one-winner/one-conflict handling, separate owner/account namespace, and direct NULL-bypass rejection.
+- Full unit: 117 passed. Full PostgreSQL-backed integrations: 11 passed, 1 skipped.
+- Typecheck, Prisma validation, lint with zero errors (37 generated warnings), and normal production build: pass.
+- Explicit Webpack build remains blocked by the documented Next 16.3.3 / TypeScript 6 `--showConfig` compatibility issue.
