@@ -58,7 +58,7 @@ async function main() {
     for (let index = 0; index < categories.length; index += 1) {
       const [key, name, kind, limitAmount] = categories[index]!;
       const categoryId = uuid(String(100 + index));
-      await prisma.category.upsert({ where: { id: categoryId }, update: { name, kind }, create: { id: categoryId, userId: ids.user, name, kind } });
+      await prisma.category.upsert({ where: { id: categoryId }, update: {}, create: { id: categoryId, userId: ids.user, name, kind } });
       await prisma.budget.upsert({ where: { userId_categoryId: { userId: ids.user, categoryId } }, update: {}, create: { id: uuid(String(200 + index)), userId: ids.user, categoryId, name: `${name} default`, limitAmount } });
       await prisma.merchantRule.upsert({ where: { id: uuid(String(300 + index)) }, update: {}, create: { id: uuid(String(300 + index)), userId: ids.user, categoryId, matchType: "CONTAINS", pattern: key.replaceAll("-", " "), priority: index } });
     }

@@ -74,3 +74,9 @@ Implemented the PostgreSQL/Prisma persistence contract, initial migration, deter
 ### Remaining Task 04 obligation
 
 `AuthAccount` deliberately remains separate from the financial SQL `Account`; Task 04 needs a custom Auth.js adapter mapping and an integration test for that mapping.
+
+### Editable category seed regression fix
+
+- RED: `DATABASE_URL=<controller-provided test URL> rtk pnpm exec tsx tests/integration/schema-postgres.ts` renamed the stable Food Delivery category, reran `prisma db seed`, and failed because the old `update: { name, kind }` restored `Food Delivery`.
+- GREEN: the category stable-ID upsert now uses `update: {}`. The same live script exited successfully after editing the name and kind, rerunning the seed, and asserting that the edited category and the pre-existing budget's `categoryId` were retained.
+- PASS: `rtk pnpm test:integration tests/integration/schema-smoke.test.ts` (6 tests), `rtk pnpm lint` (warnings only), and `rtk pnpm typecheck`.

@@ -1,6 +1,7 @@
 import "dotenv/config";
 
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { PrismaPg } from "@prisma/adapter-pg";
 
 import { PrismaClient } from "../../src/generated/prisma/client";
@@ -50,6 +51,17 @@ try {
     ),
   );
   await assert.rejects(prisma.$executeRawUnsafe('UPDATE "Transaction" SET "version" = -1 WHERE "id" = \'00000000-0000-4000-8000-000000000600\''));
+
+  await prisma.category.update({
+    where: { id: foodDelivery.id },
+    data: { name: "My delivery category", kind: "ESSENTIAL" },
+  });
+  execFileSync("pnpm", ["exec", "prisma", "db", "seed"], { stdio: "inherit" });
+  const editedCategory = await prisma.category.findUniqueOrThrow({ where: { id: foodDelivery.id } });
+  const budgetAfterRerun = await prisma.budget.findUniqueOrThrow({ where: { id: budget.id } });
+  assert.equal(editedCategory.name, "My delivery category");
+  assert.equal(editedCategory.kind, "ESSENTIAL");
+  assert.equal(budgetAfterRerun.categoryId, editedCategory.id);
 } finally {
   await prisma.$disconnect();
 }
