@@ -3,9 +3,9 @@ import { describe, expect, it } from "vitest";
 import { createSafeToSpendRecomputeCommand } from "../../../src/lib/app/safe-to-spend/calculate-safe-to-spend";
 
 const baseSnapshot = {
-  ownerId: "owner-1",
-  periodId: "payday-2026-08",
-  sourceVersion: "ledger-v1",
+  userId: "user-1",
+  periodKey: "payday-2026-08",
+  sourceVersion: 1,
   nextSalaryLocalDate: "2026-09-25",
 } as const;
 
@@ -105,6 +105,40 @@ describe("safe-to-spend recompute command", () => {
     });
   });
 
+  it("includes every unpaid nonterminal recurring state through and including the salary date", () => {
+    const command = calculate({
+      recurringOccurrences: [
+        { id: "planned", priority: "ESSENTIAL", state: "PLANNED", dueLocalDate: "2026-09-01", remainingAmount: "1.00" },
+        { id: "generated", priority: "IMPORTANT", state: "GENERATED", dueLocalDate: "2026-09-02", remainingAmount: "2.00" },
+        { id: "salary-day", priority: "ESSENTIAL", state: "OPEN", dueLocalDate: "2026-09-25", remainingAmount: "3.00" },
+        { id: "paid", priority: "ESSENTIAL", state: "PAID", dueLocalDate: "2026-09-01", remainingAmount: "20.00" },
+        { id: "skipped", priority: "IMPORTANT", state: "SKIPPED", dueLocalDate: "2026-09-01", remainingAmount: "20.00" },
+        { id: "cancelled", priority: "IMPORTANT", state: "CANCELLED", dueLocalDate: "2026-09-01", remainingAmount: "20.00" },
+      ],
+    });
+
+    expect(command.result.recurringEncumbrances).toBe("6.00");
+  });
+
+  it("requires strict calendar local dates instead of normalized dates", () => {
+    for (const nextSalaryLocalDate of ["2026-02-30", "2026-04-31", "2026-2-03", "2026-13-01"]) {
+      expect(() => calculate({ snapshot: { ...baseSnapshot, nextSalaryLocalDate } })).toThrow("valid local date");
+    }
+    expect(calculate({
+      recurringOccurrences: [{ id: "leap", priority: "ESSENTIAL", state: "OPEN", dueLocalDate: "2028-02-29", remainingAmount: "1.00" }],
+      snapshot: { ...baseSnapshot, nextSalaryLocalDate: "2028-02-29" },
+    }).result.recurringEncumbrances).toBe("1.00");
+  });
+
+  it("rejects invalid external enum values before calculation", () => {
+    expect(() => calculate({ postings: [{ id: "direction", accountId: "cash", isSpendingAccount: true, amount: "1.00", direction: "SIDEWAYS", status: "CLEARED", transactionState: "POSTED" }] })).toThrow("Posting direction");
+    expect(() => calculate({ postings: [{ id: "status", accountId: "cash", isSpendingAccount: true, amount: "1.00", direction: "DEBIT", status: "SETTLED", transactionState: "POSTED" }] })).toThrow("Posting status");
+    expect(() => calculate({ postings: [{ id: "state", accountId: "cash", isSpendingAccount: true, amount: "1.00", direction: "DEBIT", status: "CLEARED", transactionState: "ARCHIVED" }] })).toThrow("Posting transaction state");
+    expect(() => calculate({ recurringOccurrences: [{ id: "priority", priority: "CRITICAL", state: "OPEN", dueLocalDate: "2026-09-01", remainingAmount: "1.00" }] })).toThrow("Recurring occurrence priority");
+    expect(() => calculate({ recurringOccurrences: [{ id: "recurring-state", priority: "ESSENTIAL", state: "HELD", dueLocalDate: "2026-09-01", remainingAmount: "1.00" }] })).toThrow("Recurring occurrence state");
+    expect(() => calculate({ paydayAllocations: [{ id: "allocation-state", state: "HELD", remainingAmount: "1.00", representedByClearedPosting: false }] })).toThrow("Payday allocation state");
+  });
+
   it("deduplicates identical recurring and reservation sources across repeated paths", () => {
     const recurring = { id: "rent", priority: "ESSENTIAL", state: "OPEN", dueLocalDate: "2026-09-01", remainingAmount: "300.00" } as const;
     const reservation = { id: "food", state: "CONFIRMED", remainingAmount: "25.00", representedByClearedPosting: false } as const;
@@ -165,7 +199,13 @@ describe("safe-to-spend recompute command", () => {
     expect(() => calculate({ safetyBuffer: "1000000000000.00" })).toThrow("DECIMAL(14,2)");
   });
 
-  it("emits deterministic CREATE, NOOP retry, and versioned UPDATE marker CAS descriptors", () => {
+  it("rejects current markers from a different user or period before a CAS decision", () => {
+    const created = calculate();
+    expect(() => calculate({ marker: { ...created.marker, userId: "user-2" } })).toThrow("marker user scope");
+    expect(() => calculate({ marker: { ...created.marker, periodKey: "payday-2026-09" } })).toThrow("marker period scope");
+  });
+
+  it("emits deterministic CREATE, NOOP retry, and conservative versioned marker CAS descriptors", () => {
     const input = {
       snapshot: baseSnapshot,
       marker: null,
@@ -175,16 +215,27 @@ describe("safe-to-spend recompute command", () => {
       safetyBuffer: "0.00",
     };
     const created = createSafeToSpendRecomputeCommand(input);
-    const retry = createSafeToSpendRecomputeCommand({ ...input, marker: { version: 1, sourceVersion: "ledger-v1", resultFingerprint: created.marker.resultFingerprint } });
+    const retry = createSafeToSpendRecomputeCommand({ ...input, marker: created.marker });
+    const inconsistent = {
+      ...input,
+      postings: [{ id: "cash", accountId: "cash", isSpendingAccount: true, amount: "11.00", direction: "DEBIT", status: "CLEARED", transactionState: "POSTED" }],
+      marker: created.marker,
+    };
     const updated = createSafeToSpendRecomputeCommand({
       ...input,
-      snapshot: { ...baseSnapshot, sourceVersion: "ledger-v2" },
-      marker: { version: 1, sourceVersion: "ledger-v1", resultFingerprint: created.marker.resultFingerprint },
+      snapshot: { ...baseSnapshot, sourceVersion: 2 },
+      marker: created.marker,
     });
 
-    expect(created.marker).toMatchObject({ operation: "CREATE", expectedVersion: 0, nextVersion: 1, sourceVersion: "ledger-v1" });
+    expect(created.marker).toMatchObject({ operation: "CREATE", userId: "user-1", periodKey: "payday-2026-08", expectedVersion: 0, nextVersion: 1, sourceVersion: 1 });
     expect(retry).toEqual({ ...created, marker: { ...created.marker, operation: "NOOP", expectedVersion: 1, nextVersion: 1 } });
-    expect(updated.marker).toMatchObject({ operation: "UPDATE", expectedVersion: 1, nextVersion: 2, sourceVersion: "ledger-v2" });
+    expect(() => createSafeToSpendRecomputeCommand(inconsistent)).toThrow("inconsistent snapshot");
+    expect(() => createSafeToSpendRecomputeCommand({
+      ...input,
+      snapshot: { ...baseSnapshot, sourceVersion: 0 },
+      marker: created.marker,
+    })).toThrow("stale source version");
+    expect(updated.marker).toMatchObject({ operation: "UPDATE", expectedVersion: 1, nextVersion: 2, sourceVersion: 2 });
     expect(updated.marker.resultFingerprint).not.toBe(created.marker.resultFingerprint);
     expect(JSON.stringify(created)).not.toMatch(/createdAt|updatedAt|Date|random/i);
   });
