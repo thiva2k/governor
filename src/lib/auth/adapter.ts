@@ -1,3 +1,5 @@
+import "server-only";
+
 import type { Adapter, AdapterAccount, AdapterSession, AdapterUser } from "next-auth/adapters";
 
 import { Prisma, type AuthAccount, type PrismaClient, type Session, type User } from "../../generated/prisma/client";
@@ -18,13 +20,6 @@ function toAdapterAccount(account: AuthAccount): AdapterAccount {
     type: account.type as AdapterAccount["type"],
     provider: account.provider,
     providerAccountId: account.providerAccountId,
-    refresh_token: account.refreshToken ?? undefined,
-    access_token: account.accessToken ?? undefined,
-    expires_at: account.expiresAt ?? undefined,
-    token_type: (account.tokenType ?? undefined) as AdapterAccount["token_type"],
-    scope: account.scope ?? undefined,
-    id_token: account.idToken ?? undefined,
-    session_state: account.sessionState ?? undefined,
   };
 }
 
@@ -91,14 +86,6 @@ export function createPrismaAuthAdapter(source: PrismaSource): Adapter {
             type: account.type,
             provider: account.provider,
             providerAccountId: account.providerAccountId,
-            refreshToken: account.refresh_token,
-            accessToken: account.access_token,
-            expiresAt: account.expires_at,
-            tokenType: account.token_type,
-            scope: account.scope,
-            idToken: account.id_token,
-            sessionState:
-              typeof account.session_state === "string" ? account.session_state : undefined,
           },
         }),
       );

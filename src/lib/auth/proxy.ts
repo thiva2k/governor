@@ -3,7 +3,12 @@ import { NextResponse } from "next/server";
 const publicAsset = /\.(?:avif|css|gif|ico|jpe?g|js|map|png|svg|txt|webmanifest|woff2?)$/;
 
 export function isPublicPath(pathname: string): boolean {
-  return pathname.startsWith("/api/auth") || pathname.startsWith("/_next/") || publicAsset.test(pathname);
+  return (
+    pathname === "/api/auth" ||
+    pathname.startsWith("/api/auth/") ||
+    pathname.startsWith("/_next/") ||
+    publicAsset.test(pathname)
+  );
 }
 
 type ProxyRequest = {

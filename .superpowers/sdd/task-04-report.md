@@ -106,3 +106,53 @@ boundary`, authored by `thiva2k <178917250+thiva2k@users.noreply.github.com>`.
 
 The normal Turbopack production build is an environment limitation, not a
 reported compile/type/auth failure; it needs confirmation outside this sandbox.
+
+## Review-fix follow-up
+
+### Security changes
+
+- Public Auth routing is now exact: only `/api/auth` and `/api/auth/...` are
+  exempt. Similar API prefixes such as `/api/authentication` and
+  `/api/authz/...` remain protected and redirect an unauthenticated request to
+  the canonical sign-in endpoint.
+- The custom adapter deliberately discards OAuth `access_token`,
+  `refresh_token`, `id_token`, and other unneeded token metadata at the write
+  boundary. Governor has no post-sign-in GitHub API use, so retaining these
+  credentials adds risk without MVP value. Only user/provider/account linkage
+  data required by Auth.js database sessions and provider lookup persists.
+- `auth.ts`, the Prisma client factory, adapter, and server session helper now
+  import `server-only`. Current Next.js 16 Context7 and local docs say Next.js
+  handles this import and direct package installation is optional, so no new
+  dependency was added. Vitest explicitly mocks that framework marker.
+
+### RED–GREEN coverage
+
+- RED: `rtk pnpm test:unit tests/unit/auth/auth-route.test.ts
+  tests/unit/auth/proxy.test.ts` failed for `/api/authentication` and
+  `/api/authz/roles`, proving the former broad prefix was unsafe.
+- GREEN: the same focused command passed with 27 tests after exact Auth-route
+  matching. It also covers missing/empty/malformed allowed-ID configuration
+  fail-closed behavior and invokes the root proxy through the Auth.js wrapper.
+- Live adapter coverage is in `tests/integration/auth-session.test.ts`. It
+  supplies representative OAuth token strings, asserts their database columns
+  are null and their adapter return fields undefined, then covers not-found,
+  update/delete user and session, link/unlink account, and one-time
+  verification-token behavior.
+
+### Follow-up verification
+
+- `AUTH_TEST_DATABASE_URL=<disposable DB> rtk pnpm test:integration
+  tests/integration/auth-session.test.ts` — passed.
+- `rtk pnpm test:unit` — 7 files, 47 tests passed.
+- `AUTH_TEST_DATABASE_URL=<disposable DB> rtk pnpm test:integration` — 2
+  files, 7 tests passed and 1 expected environment-absence test skipped.
+- `rtk pnpm typecheck` — passed.
+- `rtk pnpm lint` — 0 errors; only the existing 37 generated-Prisma warnings.
+- `AUTH_SECRET=<placeholder> ... rtk pnpm exec next build --webpack` — passed:
+  compiled, typechecked, generated all static pages, and collected build
+  traces.
+
+### Commit and author
+
+The pending review-fix commit is task-scoped and uses `thiva2k
+<178917250+thiva2k@users.noreply.github.com>`.

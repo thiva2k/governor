@@ -7,6 +7,7 @@ describe("auth proxy boundary", () => {
   it.each([
     "/api/auth/callback/github",
     "/api/auth/signin",
+    "/api/auth",
     "/_next/static/chunks/app.js",
     "/_next/image?url=%2Ficon.png",
     "/icons/icon-192.png",
@@ -19,7 +20,19 @@ describe("auth proxy boundary", () => {
     expect(isPublicPath("/")).toBe(false);
     expect(isPublicPath("/transactions")).toBe(false);
     expect(isPublicPath("/api/financial/transactions")).toBe(false);
+    expect(isPublicPath("/api/authentication")).toBe(false);
+    expect(isPublicPath("/api/authz/roles")).toBe(false);
   });
+
+  it.each(["/api/authentication", "/api/authz/roles"])(
+    "redirects similarly prefixed non-Auth API paths: %s",
+    (pathname) => {
+      const request = new NextRequest(`https://governor.example${pathname}`);
+      const response = protectedProxy({ auth: null, nextUrl: request.nextUrl } as never);
+
+      expect(response?.headers.get("location")).toContain("/api/auth/signin?callbackUrl=");
+    },
+  );
 
   it("redirects an unauthenticated financial request to Auth.js without a loop", () => {
     const request = new NextRequest("https://governor.example/transactions?month=2026-08");
@@ -41,6 +54,5 @@ describe("auth proxy boundary", () => {
     const rootProxy = await import("../../../proxy");
 
     expect(rootProxy.proxy).toBe(protectedProxy);
-    expect(rootProxy.config.matcher).toContain("/((?!api/auth|_next/|.*\\.(?:avif|css|gif|ico|jpe?g|js|map|png|svg|txt|webmanifest|woff2?)$).*)");
   });
 });

@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 
+vi.mock("server-only", () => ({}));
+
 import { isAllowedGithubAccount } from "../../../src/lib/auth/callback";
+import { configuredGithubProviderAccountId } from "../../../src/lib/auth/identity";
 
 describe("GitHub OAuth callback authorization", () => {
   const allowedId = "178917250";
@@ -16,6 +19,27 @@ describe("GitHub OAuth callback authorization", () => {
   ])("allows only the configured owner for %s", (_scenario, account, expected) => {
     expect(isAllowedGithubAccount(account, allowedId)).toBe(expected);
   });
+});
+
+describe("allowed GitHub identity configuration", () => {
+  it.each([undefined, "", "thiva2k", "178917250.0", "-178917250"])(
+    "fails closed for %j",
+    (configuredId) => {
+      expect(
+        configuredGithubProviderAccountId({
+          ALLOWED_GITHUB_PROVIDER_ACCOUNT_ID: configuredId,
+        }),
+      ).toBeUndefined();
+      expect(
+        isAllowedGithubAccount(
+          { provider: "github", providerAccountId: "178917250" },
+          configuredGithubProviderAccountId({
+            ALLOWED_GITHUB_PROVIDER_ACCOUNT_ID: configuredId,
+          }),
+        ),
+      ).toBe(false);
+    },
+  );
 });
 
 describe("Auth.js App Router route", () => {
