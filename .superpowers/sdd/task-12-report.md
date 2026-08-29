@@ -13,6 +13,8 @@
 - `6ac3bee` `test(task12): narrow optional create descriptor`
 - `985d700` `test(task12): cover terminal impulse callback suppression`
 - `a8a9131` `fix(task12): harden impulse and checkin contracts`
+- `6ab4512` `test(task12): cover decision timeout scheduling`
+- `7146024` `fix(task12): schedule decision timeout intents`
 
 All commits use `thiva2k <178917250+thiva2k@users.noreply.github.com>` as author and committer.
 
@@ -43,6 +45,8 @@ The reviewer-correction RED commit then failed on the missing canonical seed pol
 - `pnpm exec prisma validate`: schema valid.
 - `pnpm exec prisma migrate diff --from-empty --to-schema prisma/schema.prisma --script`: exit 0 (Prisma 7 replacement for the removed `--to-schema-datamodel` flag).
 - `next build --webpack`: errors 0, warnings 0.
+
+Final timeout correction verification: focused impulse integration 6 tests passed; focused unit 14 tests passed; full unit 123 tests passed; full integration against a fresh PostgreSQL 16 instance 14 passed and 1 skipped; typecheck and Prisma validate passed; lint exited 0 with only the existing 37 generated-Prisma warnings; webpack build reported 0 errors/warnings.
 
 ## Migration evidence
 
