@@ -121,3 +121,23 @@ The migration was deployed from an empty disposable PostgreSQL 16 database and `
 - Full unit: 117 passed. Full PostgreSQL-backed integrations: 11 passed, 1 skipped.
 - Typecheck, Prisma validation, lint with zero errors (37 generated warnings), and normal production build: pass.
 - Explicit Webpack build remains blocked by the documented Next 16.3.3 / TypeScript 6 `--showConfig` compatibility issue.
+
+## Final correction — owner scope, retry, and populated upgrades
+
+### Commit trail
+
+1. `9d790fd009b005709e53850175370fd1d4044fff` — `test(import): cover owner retry migration safety` (tests-only RED)
+2. `cb1c1e9499e1cab31b52f74d32cd892541d13b18` — `fix(import): scope claims and preserve retries` (GREEN)
+
+### Corrected persistence behavior
+
+- Every claim command supplies an authenticated UUID owner and a bounded idempotency key. In one transaction, the service resolves both `ImportBatch(id, userId, provider)` and `Account(id, userId)`; cross-owner or cross-account combinations fail before any write. The authoritative batch provider, never a request value, defines the dedupe namespace.
+- A deterministic row-ID retry first reads the existing row owner-scoped. It returns the existing result only when batch, account, provider, dedupe/claim intent, idempotency key, fingerprint, exact amount/date, and stable raw payload match. Changed payloads and cross-owner IDs fail closed. Concurrent same-ID retries receive the same comparison after the claim attempt.
+- The migration no longer makes `accountId` universally non-null. It preserves nullable legacy preview rows in non-claiming `CONFLICT` state, makes source `dedupeKey` and row idempotency non-null, gives claims only to account-backed eligible rows, and deterministically demotes duplicate legacy namespace rows to `CONFLICT` before creating unique claim indexes.
+
+### Verification
+
+- Fresh deploy/status and focused PostgreSQL import suite: pass — 5 tests, including owner scope, exact retry, changed-payload rejection, collision persistence, concurrency, and a populated-base upgrade.
+- The upgrade test applies Task 03's base migration to a separate disposable PostgreSQL database, inserts duplicate eligible rows and a nullable conflict preview, applies Task 11's migration, then proves the deterministic winner/loser claims and preview preservation.
+- Full unit: 117 passed. Full PostgreSQL-backed integrations: 12 passed, 1 skipped. Typecheck, Prisma validation, lint with no errors (37 generated warnings), and normal production build: pass.
+- Explicit Webpack build remains blocked by the existing Next 16.3.3 / TypeScript 6 `--showConfig` parser incompatibility.
