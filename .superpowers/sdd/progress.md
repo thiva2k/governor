@@ -83,3 +83,11 @@ Plan: `docs/superpowers/plans/2026-08-28-governor-mvp.md`
 - Merged gates passed: 128 unit tests across 19 files, actual seeded-rule evaluation integration, full live PostgreSQL integration at the Task 10 branch boundary, typecheck, Prisma validation, lint with zero errors, and production webpack build.
 - Categorization invariants: EXACT/CONTAINS/REGEX stable precedence, normalized deterministic matches, Uber Eats/Uber One protected from generic Uber, owner-scoped categories, manual override supremacy, and retry-safe schema-valid CAS/audit/outbox descriptors.
 - Task 11 CSV import is in final re-review; Tasks 12 and 13 are implementing in isolated worktrees.
+
+## 2026-08-29 Task 11 accepted
+
+- TDD/report commits culminated in `9d790fd`, `cb1c1e9`, and `39422e6`; integrated by merge `ef94f20b6f44db6349608f1709d7e2e700b58c95`.
+- Independent Terra final review: APPROVED after transactional owner-scoped batch/account validation, true same-row retry handling, durable conflict-row persistence, concurrency-safe dedupe claims, and populated-base migration safety corrections.
+- Merged gates passed: 136 unit tests, 14 live PostgreSQL integration tests plus 1 intentional skip, both forward migrations, typecheck, Prisma validation, lint with zero errors, and production webpack build.
+- Import invariants: strict en-LK parsing/mapping, exact money/date normalization, provider/fallback SHA-256 dedupe, previewable conflicts, explicit versioned decisions, trusted balanced-ledger handoff, exact reconciliation, formula-safe export cells, and no silent overwrite/history deletion.
+- Tasks 12 and 13 remain in correction review; Task 15 PWA assets/contract are staged in isolation.
