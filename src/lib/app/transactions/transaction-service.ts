@@ -48,6 +48,8 @@ interface PostingWrite {
   readonly direction: LedgerDirection;
   readonly status: LedgerPostingStatus;
   readonly parentPostingId?: string;
+  readonly merchant?: string;
+  readonly notes?: string;
 }
 
 interface TransactionCompareAndSet {
@@ -138,14 +140,16 @@ function toLedgerPostings(postings: readonly {
   }));
 }
 
-function writePostings(postings: readonly LedgerPosting[]): readonly PostingWrite[] {
-  return postings.map((posting) => ({
+function writePostings(postings: readonly LedgerPosting[], metadata: readonly { readonly merchant?: string; readonly notes?: string }[] = []): readonly PostingWrite[] {
+  return postings.map((posting, index) => ({
     id: posting.id,
     accountId: posting.accountId,
     amount: posting.amount.raw,
     direction: posting.direction,
     status: posting.status,
     ...(posting.parentPostingId === undefined ? {} : { parentPostingId: posting.parentPostingId }),
+    ...(metadata[index]?.merchant === undefined ? {} : { merchant: metadata[index].merchant }),
+    ...(metadata[index]?.notes === undefined ? {} : { notes: metadata[index].notes }),
   }));
 }
 
@@ -209,7 +213,7 @@ export function createTransactionWriteCommand(input: unknown): AtomicTransaction
   };
   return Object.freeze({
     header,
-    postings: writePostings(postings),
+    postings: writePostings(postings, command.postings),
     compareAndSet: [{
       aggregate: "transaction" as const,
       id: header.id,

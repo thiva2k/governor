@@ -195,17 +195,22 @@ export function createImportCommitCommand(input: unknown) {
 }
 
 function transactionDescriptor(userId: string, importIdempotencyKey: string, row: ImportPreviewRow, targetAccountId: string, counterAccountId: string) {
-  const amount = row.amount.startsWith("-") ? row.amount.slice(1) : row.amount;
+  const expense = row.amount.startsWith("-");
+  const amount = expense ? row.amount.slice(1) : row.amount;
   const transactionId = stableUuid(`import-transaction:${row.id}`);
-  const debitAccountId = row.amount.startsWith("-") ? targetAccountId : counterAccountId;
-  const creditAccountId = row.amount.startsWith("-") ? counterAccountId : targetAccountId;
+  const debitAccountId = expense ? counterAccountId : targetAccountId;
+  const creditAccountId = expense ? targetAccountId : counterAccountId;
+  const metadata = {
+    ...(row.merchant === undefined ? {} : { merchant: row.merchant }),
+    ...(row.description === undefined ? {} : { notes: row.description }),
+  };
   return createTransactionWriteCommand({
     userId,
     idempotencyKey: `import:${createHash("sha256").update(`${importIdempotencyKey}:${row.id}`, "utf8").digest("hex")}`,
-    transaction: { id: transactionId, kind: "EXPENSE", state: "POSTED", amount, currency: "LKR", effectiveDate: row.effectiveDate, expectedVersion: 0 },
+    transaction: { id: transactionId, kind: expense ? "EXPENSE" : "INCOME", state: "POSTED", amount, currency: "LKR", effectiveDate: row.effectiveDate, expectedVersion: 0 },
     postings: [
-      { id: stableUuid(`import-posting-debit:${row.id}`), accountId: debitAccountId, amount, direction: "DEBIT", status: "CLEARED", expectedVersion: 0 },
-      { id: stableUuid(`import-posting-credit:${row.id}`), accountId: creditAccountId, amount, direction: "CREDIT", status: "CLEARED", expectedVersion: 0 },
+      { id: stableUuid(`import-posting-debit:${row.id}`), accountId: debitAccountId, amount, direction: "DEBIT", status: "CLEARED", expectedVersion: 0, ...metadata },
+      { id: stableUuid(`import-posting-credit:${row.id}`), accountId: creditAccountId, amount, direction: "CREDIT", status: "CLEARED", expectedVersion: 0, ...metadata },
     ],
   });
 }

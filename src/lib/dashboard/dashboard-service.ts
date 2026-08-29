@@ -72,7 +72,7 @@ export async function getDashboardViewModel(userId: string, now = new Date()): P
   const spendingToday: string[] = [];
   for (const posting of postings) {
     const effectiveDate = localDate(posting.effectiveDate);
-    if (effectiveDate < monthStart || effectiveDate > today || posting.status !== "CLEARED" || posting.transaction.state !== "POSTED" || !posting.account.isSpendingAccount || posting.direction !== "DEBIT") continue;
+    if (effectiveDate < monthStart || effectiveDate > today || posting.status !== "CLEARED" || posting.transaction.state !== "POSTED" || posting.transaction.kind !== "EXPENSE" || posting.reversed || !posting.account.isSpendingAccount || posting.direction !== "CREDIT") continue;
     if (effectiveDate === today) spendingToday.push(posting.amount.toFixed(2));
     if (posting.category === null) continue;
     const values = spendingThisMonth.get(posting.category.name) ?? [];

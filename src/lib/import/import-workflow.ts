@@ -96,6 +96,8 @@ async function persistCreatedTransaction(transaction: TransactionClient, command
       status: posting.status,
       effectiveDate: new Date(`${header.effectiveDate}T00:00:00.000Z`),
       source,
+      ...(posting.merchant === undefined ? {} : { merchant: posting.merchant }),
+      ...(posting.notes === undefined ? {} : { notes: posting.notes }),
       ...(posting.parentPostingId === undefined ? {} : { parentPostingId: posting.parentPostingId }),
     })),
   });
@@ -147,6 +149,8 @@ async function persistReversal(transaction: TransactionClient, command: Reversal
       status: posting.status,
       effectiveDate: new Date(`${header.effectiveDate}T00:00:00.000Z`),
       source: "IMPORT",
+      ...(posting.merchant === undefined ? {} : { merchant: posting.merchant }),
+      ...(posting.notes === undefined ? {} : { notes: posting.notes }),
       ...(posting.parentPostingId === undefined ? {} : { parentPostingId: posting.parentPostingId }),
     })),
   });
@@ -155,19 +159,24 @@ async function persistReversal(transaction: TransactionClient, command: Reversal
   return reversalId;
 }
 
-function createReplacementTransactionCommand(input: { readonly userId: string; readonly idempotencyKey: string; readonly row: { readonly id: string; readonly amount: { toFixed(digits: number): string }; readonly effectiveDate: Date }; readonly targetAccountId: string; readonly counterAccountId: string }) {
+function createReplacementTransactionCommand(input: { readonly userId: string; readonly idempotencyKey: string; readonly row: { readonly id: string; readonly amount: { toFixed(digits: number): string }; readonly effectiveDate: Date; readonly merchant?: string | null; readonly description?: string | null }; readonly targetAccountId: string; readonly counterAccountId: string }) {
   const signedAmount = input.row.amount.toFixed(2);
-  const amount = signedAmount.startsWith("-") ? signedAmount.slice(1) : signedAmount;
+  const expense = signedAmount.startsWith("-");
+  const amount = expense ? signedAmount.slice(1) : signedAmount;
   const transactionId = stableUuid(`import-replacement:${input.row.id}`);
-  const debitAccountId = signedAmount.startsWith("-") ? input.targetAccountId : input.counterAccountId;
-  const creditAccountId = signedAmount.startsWith("-") ? input.counterAccountId : input.targetAccountId;
+  const debitAccountId = expense ? input.counterAccountId : input.targetAccountId;
+  const creditAccountId = expense ? input.targetAccountId : input.counterAccountId;
+  const metadata = {
+    ...(input.row.merchant === undefined || input.row.merchant === null ? {} : { merchant: input.row.merchant }),
+    ...(input.row.description === undefined || input.row.description === null ? {} : { notes: input.row.description }),
+  };
   return createTransactionWriteCommand({
     userId: input.userId,
     idempotencyKey: `import-replacement:${createHash("sha256").update(`${input.idempotencyKey}:${input.row.id}`, "utf8").digest("hex")}`,
-    transaction: { id: transactionId, kind: "EXPENSE", state: "POSTED", amount, currency: "LKR", effectiveDate: localDate(input.row.effectiveDate), expectedVersion: 0 },
+    transaction: { id: transactionId, kind: expense ? "EXPENSE" : "INCOME", state: "POSTED", amount, currency: "LKR", effectiveDate: localDate(input.row.effectiveDate), expectedVersion: 0 },
     postings: [
-      { id: stableUuid(`import-replacement-debit:${input.row.id}`), accountId: debitAccountId, amount, direction: "DEBIT", status: "CLEARED", expectedVersion: 0 },
-      { id: stableUuid(`import-replacement-credit:${input.row.id}`), accountId: creditAccountId, amount, direction: "CREDIT", status: "CLEARED", expectedVersion: 0 },
+      { id: stableUuid(`import-replacement-debit:${input.row.id}`), accountId: debitAccountId, amount, direction: "DEBIT", status: "CLEARED", expectedVersion: 0, ...metadata },
+      { id: stableUuid(`import-replacement-credit:${input.row.id}`), accountId: creditAccountId, amount, direction: "CREDIT", status: "CLEARED", expectedVersion: 0, ...metadata },
     ],
   });
 }
@@ -264,7 +273,7 @@ export function createImportWorkflow(prisma: PrismaClient = getPrisma()) {
       if (targetId === null || targetId === undefined || batch.rows.some((row) => row.accountId !== targetId)) throw new RangeError("Import batch has no single target account");
       const [target, counter] = await Promise.all([prisma.financialAccount.findFirst({ where: { id: targetId, userId: input.userId }, select: { id: true, userId: true } }), prisma.financialAccount.findFirst({ where: { userId: input.userId, accountType: "OTHER" }, select: { id: true, userId: true } })]);
       if (target === null || counter === null || target.id === counter.id) throw new RangeError("Import clearing context is unavailable");
-      const command = createImportCommitCommand({ userId: input.userId, batch: { id: batch.id, userId: batch.userId, state: batch.state, version: batch.version }, preview: { batchId: batch.id, accountId: target.id, rows: batch.rows.map((row) => ({ id: row.id, state: row.state === "PARSED" || row.state === "USER_LOCKED" ? row.state : "CONFLICT", amount: row.amount.toFixed(2), effectiveDate: localDate(row.effectiveDate) })) }, selectedRowIds: input.rowIds, expectedVersion: input.expectedVersion, idempotencyKey: input.idempotencyKey, occurredAt: instant(), accounts: { target, counter } });
+      const command = createImportCommitCommand({ userId: input.userId, batch: { id: batch.id, userId: batch.userId, state: batch.state, version: batch.version }, preview: { batchId: batch.id, accountId: target.id, rows: batch.rows.map((row) => ({ id: row.id, state: row.state === "PARSED" || row.state === "USER_LOCKED" ? row.state : "CONFLICT", amount: row.amount.toFixed(2), effectiveDate: localDate(row.effectiveDate), ...(row.merchant === null ? {} : { merchant: row.merchant }), ...(row.description === null ? {} : { description: row.description }) })) }, selectedRowIds: input.rowIds, expectedVersion: input.expectedVersion, idempotencyKey: input.idempotencyKey, occurredAt: instant(), accounts: { target, counter } });
       await prisma.$transaction(async (transaction) => {
         const existing = await transaction.outboxEvent.findUnique({ where: { idempotencyKey: command.outbox.idempotencyKey }, select: { userId: true, aggregateId: true, type: true } });
         if (existing !== null) {

@@ -31,6 +31,8 @@ const basePostingSchema = z.object({
   direction: postingDirection,
   status: postingStatus,
   expectedVersion: version,
+  merchant: z.string().max(500).optional(),
+  notes: z.string().max(2_000).optional(),
 }).strict();
 
 export const createTransactionInputSchema = z.object({
