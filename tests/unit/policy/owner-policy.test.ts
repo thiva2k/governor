@@ -7,6 +7,7 @@ import { createAccountRepo } from "../../../src/lib/dal/account-repo";
 import { createNotificationRepo } from "../../../src/lib/dal/notification-repo";
 import { createTransactionRepo } from "../../../src/lib/dal/transaction-repo";
 import type { TransactionKind } from "../../../src/generated/prisma/client";
+import { Prisma } from "../../../src/generated/prisma/client";
 
 const validOwnerId = "11111111-2222-4333-8444-aaaaaaaaaaaa";
 
@@ -145,7 +146,7 @@ describe("owner-policy", () => {
       id: "tx-1",
       kind: "INCOME" as TransactionKind,
       state: "POSTED",
-      amount: "1200.00",
+      amount: new Prisma.Decimal("1234.50"),
       currency: "LKR",
       effectiveDate: new Date("2026-08-29T00:00:00.000Z"),
       notes: "read only test",
@@ -173,7 +174,7 @@ describe("owner-policy", () => {
       id: sensitiveTransaction.id,
       kind: sensitiveTransaction.kind,
       state: sensitiveTransaction.state,
-      amount: sensitiveTransaction.amount,
+      amount: "1234.50",
       currency: sensitiveTransaction.currency,
       effectiveDate: sensitiveTransaction.effectiveDate,
       notes: sensitiveTransaction.notes,
@@ -182,10 +183,15 @@ describe("owner-policy", () => {
       createdAt: sensitiveTransaction.createdAt,
       updatedAt: sensitiveTransaction.updatedAt,
     });
+    expect(typeof listedTransaction.amount).toBe("string");
     expect(listedTransaction).not.toHaveProperty("userId");
     expect(listedTransaction).not.toHaveProperty("idempotencyKey");
     expect(readTransaction).not.toHaveProperty("userId");
     expect(readTransaction).not.toHaveProperty("idempotencyKey");
+    const listedSerialized = JSON.parse(JSON.stringify(listedTransaction));
+    const readSerialized = JSON.parse(JSON.stringify(readTransaction));
+    expect(listedSerialized.amount).toBe("1234.50");
+    expect(readSerialized.amount).toBe("1234.50");
   });
 
   it("does not expose caller mutation surfaces on account repository", async () => {

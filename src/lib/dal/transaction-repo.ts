@@ -25,7 +25,7 @@ export interface TransactionMinimalDto {
   readonly id: string;
   readonly kind: TransactionKind;
   readonly state: TransactionState;
-  readonly amount: Prisma.Decimal;
+  readonly amount: string;
   readonly currency: string;
   readonly effectiveDate: Date;
   readonly notes: string | null;
@@ -60,7 +60,7 @@ export function createTransactionRepo(options: CreateTransactionRepoOptions = {}
       id: row.id,
       kind: row.kind,
       state: row.state,
-      amount: row.amount,
+      amount: row.amount.toFixed(2),
       currency: row.currency,
       effectiveDate: row.effectiveDate,
       notes: row.notes,
