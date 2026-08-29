@@ -47,15 +47,24 @@ describe("manual transaction categorization overrides", () => {
     expect(createCategoryOverrideCommand(input, {
       ...snapshot,
       posting: { ...snapshot.posting, categoryId: ids.category, version: 5, manuallyReviewed: true, manuallyReviewedAt: input.reviewedAt },
-      priorOverride: { userId: ids.owner, postingId: ids.posting, categoryId: ids.category, idempotencyKey: input.idempotencyKey, reason: input.reason, reviewedAt: input.reviewedAt, outboxKey: input.idempotencyKey },
+      priorOverride: { userId: ids.owner, postingId: ids.posting, categoryId: ids.category, expectedPostingVersion: input.expectedPostingVersion, idempotencyKey: input.idempotencyKey, reason: input.reason, reviewedAt: input.reviewedAt, outboxKey: input.idempotencyKey },
     })).toEqual({ kind: "REPLAY", postingId: ids.posting, idempotencyKey: input.idempotencyKey, outboxKey: input.idempotencyKey, posting: null, audit: null, outbox: null });
     expect(() => createCategoryOverrideCommand({ ...input, reason: "Different request" }, {
       ...snapshot,
-      priorOverride: { userId: ids.owner, postingId: ids.posting, categoryId: ids.category, idempotencyKey: input.idempotencyKey, reason: input.reason, reviewedAt: input.reviewedAt, outboxKey: input.idempotencyKey },
+      priorOverride: { userId: ids.owner, postingId: ids.posting, categoryId: ids.category, expectedPostingVersion: input.expectedPostingVersion, idempotencyKey: input.idempotencyKey, reason: input.reason, reviewedAt: input.reviewedAt, outboxKey: input.idempotencyKey },
     })).toThrow("idempotency");
     expect(() => createCategoryOverrideCommand({ ...input, userId: ids.otherOwner }, {
       ...snapshot,
-      priorOverride: { userId: ids.owner, postingId: ids.posting, categoryId: ids.category, idempotencyKey: input.idempotencyKey, reason: input.reason, reviewedAt: input.reviewedAt, outboxKey: input.idempotencyKey },
+      priorOverride: { userId: ids.owner, postingId: ids.posting, categoryId: ids.category, expectedPostingVersion: input.expectedPostingVersion, idempotencyKey: input.idempotencyKey, reason: input.reason, reviewedAt: input.reviewedAt, outboxKey: input.idempotencyKey },
+    })).toThrow("idempotency");
+    expect(() => createCategoryOverrideCommand({ ...input, expectedPostingVersion: 3 }, {
+      ...snapshot,
+      posting: { ...snapshot.posting, categoryId: ids.category, version: 5, manuallyReviewed: true, manuallyReviewedAt: input.reviewedAt },
+      priorOverride: { userId: ids.owner, postingId: ids.posting, categoryId: ids.category, expectedPostingVersion: input.expectedPostingVersion, idempotencyKey: input.idempotencyKey, reason: input.reason, reviewedAt: input.reviewedAt, outboxKey: input.idempotencyKey },
+    })).toThrow("idempotency");
+    expect(() => createCategoryOverrideCommand(input, {
+      ...snapshot,
+      priorOverride: { userId: ids.owner, postingId: ids.posting, categoryId: ids.category, expectedPostingVersion: input.expectedPostingVersion, idempotencyKey: input.idempotencyKey, reason: input.reason, reviewedAt: input.reviewedAt, outboxKey: "different-outbox-key" },
     })).toThrow("idempotency");
   });
 
