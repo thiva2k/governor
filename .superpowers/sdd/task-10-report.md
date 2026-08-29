@@ -6,6 +6,8 @@
 - GREEN implementation: `7560cd311e7522beff617e959ca69464f7cc11f8` — `feat(merchant): add deterministic categorization rules`
 - Correction RED tests: `eb1e6b0bb3896c01f64d1fd9e6bdac5f7f2d53d2` — `test(merchant): cover reviewer regressions`
 - Correction GREEN implementation: `a4a8b5a2b54bd42295e1bd0a303b558192c6096e` — `fix(merchant): close categorization review gaps`
+- Replay-version RED tests: `1f7f7f1057d4b643c33979a44c5104b28e650893` — `test(merchant): reject mismatched replay versions`
+- Replay-version GREEN implementation: `5efe86777a6c1e1f2c7395b3123689cae1480884` — `fix(merchant): bind replay to original version`
 
 ## RED evidence
 
@@ -17,6 +19,8 @@
 `rtk pnpm test:integration tests/integration/merchant-rules.test.ts` also failed its new seed contract because `Apple` and the other required default rule mappings were absent.
 
 The correction RED run failed as intended: replay rejected a post-CAS retry as stale, manual-review classification was ignored, the regex guard accepted `a*a*a*a*a*a*b`, chronological ordering used lexical timestamps, and the seed data could not be imported/evaluated without executing the seed script.
+
+The replay-version RED run then proved that a same-key post-CAS replay with a different `expectedPostingVersion` was accepted instead of failing as an idempotency payload mismatch.
 
 ## GREEN evidence
 
@@ -45,6 +49,8 @@ The correction-pass final verification results were:
 | `rtk proxy pnpm exec next build --webpack` | pass — production webpack build completed |
 
 The correction makes the seed array directly importable without executing its database side effect; its test evaluates those exact rule values through `categorizeMerchant`, proving Uber Eats and Uber One beat generic Uber. It also records the trusted persisted override outcome and returns a no-write `REPLAY` before stale-version rejection only for an identical payload and owner. Reused keys with changed payloads or owners are rejected.
+
+The final narrow correction persists the original expected posting version in the trusted override outcome and compares it before replay. It also rejects a trusted outcome whose stored outbox key differs from the request key, so a `REPLAY` can only reuse the original idempotency/outbox key.
 
 The standard `rtk pnpm test:integration tests/integration/merchant-rules.test.ts` command was also run. It reached the new test successfully, but the repository's unrelated `auth-session.test.ts` failed because `AUTH_TEST_DATABASE_URL` is not configured. No disposable PostgreSQL connection was available in this worktree, so the database-backed integration gate could not run.
 
