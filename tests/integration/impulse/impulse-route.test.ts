@@ -101,6 +101,41 @@ describe("impulse route contract", () => {
     }, { ownerId: owner, policy, categoryIds: [category], now: "2026-08-29T10:00:00.000Z", impulse: command.impulse })).toThrow("stale");
   });
 
+  it("uses request CAS expectations and emits no future callback for terminal decisions", () => {
+    const policy = parseImpulseCooldownPolicy({ ownerId: owner, ...trusted });
+    const impulse = {
+      id: "11111111-1111-4111-8111-dddddddddddd",
+      userId: owner,
+      categoryId: category,
+      state: "DECISION" as const,
+      amount: "3000.00",
+      version: 4,
+      extensionCount: 0,
+      dueAt: "2026-08-29T11:00:00.000Z",
+      decisionExpiresAt: "2026-08-30T11:00:00.000Z",
+    };
+
+    expect(() => createImpulseWriteCommand({
+      action: "buy",
+      id: impulse.id,
+      expectedState: "PENDING",
+      expectedVersion: 4,
+      idempotencyKey: "impulse-route-stale-state",
+    }, { ownerId: owner, policy, categoryIds: [category], now: "2026-08-29T12:00:00.000Z", impulse })).toThrow("stale");
+
+    const bought = createImpulseWriteCommand({
+      action: "buy",
+      id: impulse.id,
+      expectedState: "DECISION",
+      expectedVersion: 4,
+      idempotencyKey: "impulse-route-buy",
+    }, { ownerId: owner, policy, categoryIds: [category], now: "2026-08-29T12:00:00.000Z", impulse });
+
+    expect(bought.impulse).toMatchObject({ operation: "CAS", expectedState: "DECISION", expectedVersion: 4, nextState: "BOUGHT", nextVersion: 5, patch: { state: "BOUGHT", version: 5, decidedAt: "2026-08-29T12:00:00.000Z" } });
+    expect(bought.scheduledNotification).toBeUndefined();
+    expect(bought.decisionReady).toBeUndefined();
+  });
+
   it("emits a clean check-in command without shameful duplication semantics", () => {
     const checkin = createDailyCheckinCommand({
       userId: owner,
