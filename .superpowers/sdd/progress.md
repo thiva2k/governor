@@ -91,3 +91,11 @@ Plan: `docs/superpowers/plans/2026-08-28-governor-mvp.md`
 - Merged gates passed: 136 unit tests, 14 live PostgreSQL integration tests plus 1 intentional skip, both forward migrations, typecheck, Prisma validation, lint with zero errors, and production webpack build.
 - Import invariants: strict en-LK parsing/mapping, exact money/date normalization, provider/fallback SHA-256 dedupe, previewable conflicts, explicit versioned decisions, trusted balanced-ledger handoff, exact reconciliation, formula-safe export cells, and no silent overwrite/history deletion.
 - Tasks 12 and 13 remain in correction review; Task 15 PWA assets/contract are staged in isolation.
+
+## 2026-08-29 Task 13 accepted
+
+- TDD/report corrections culminated in `b6d0440`, `60b295e`, and `9544ac6`; integrated by merge `ae1d3e14ef0b520ace763ffafb956a662130a857`.
+- Independent Terra final review: APPROVED after strict terminal/retry handling, per-type JSON-only payload validation, a fail-closed claim-then-send dispatcher, full completion ownership/idempotency/attempt guards, and exact multi-device push endpoint handling.
+- Merged gates passed: 151 unit tests, 17 live PostgreSQL integration tests plus 1 intentional skip, all three migrations, typecheck, Prisma validation, lint with zero errors, and production webpack build.
+- Delivery invariants: one routine notification per local date, critical-event exemption, expected-state/version CAS, stale callback NOOPs, bounded retries/dead letter, no credential payload leakage, explicit user-gesture permission UX, durable owner-scoped subscriptions, and factual in-app fallback.
+- Task 12 is in final review; Task 15 PWA implementation is active.
