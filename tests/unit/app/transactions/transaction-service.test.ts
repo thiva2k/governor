@@ -5,6 +5,7 @@ import {
   createTransactionStateTransitionCommand,
   createTransactionWriteCommand,
 } from "../../../../src/lib/app/transactions/transaction-service";
+import { transitionPostingState, transitionTransactionState } from "../../../../src/lib/app/transactions/transaction-state";
 
 const balancedPostings = [
   { id: "posting-debit", accountId: "account-cash", amount: "30.00", direction: "DEBIT", status: "CLEARED", expectedVersion: 1 },
@@ -53,19 +54,25 @@ describe("transaction write commands", () => {
     expect(createTransactionStateTransitionCommand({
       userId: "user-1",
       idempotencyKey: "post-transaction-1",
-      transactionId: "transaction-1",
-      currentState: "PENDING",
+      transaction: {
+        id: "transaction-1",
+        kind: "EXPENSE",
+        state: "PENDING",
+        amount: "30.00",
+        currency: "LKR",
+        effectiveDate: "2026-08-29",
+        expectedVersion: 4,
+      },
       nextState: "POSTED",
-      expectedVersion: 4,
     }).compareAndSet).toEqual([
-      { aggregate: "transaction", id: "transaction-1", expectedVersion: 4, nextState: "POSTED", nextVersion: 5 },
+      expect.objectContaining({ aggregate: "transaction", id: "transaction-1", expectedVersion: 4, nextState: "POSTED", nextVersion: 5 }),
     ]);
 
     expect(() => createTransactionStateTransitionCommand({
-      userId: "user-1", idempotencyKey: "same", transactionId: "transaction-1", currentState: "POSTED", nextState: "POSTED", expectedVersion: 4,
+      userId: "user-1", idempotencyKey: "same", transaction: { id: "transaction-1", kind: "EXPENSE", state: "POSTED", amount: "30.00", currency: "LKR", effectiveDate: "2026-08-29", expectedVersion: 4 }, nextState: "POSTED",
     })).toThrow("same-state");
     expect(() => createTransactionStateTransitionCommand({
-      userId: "user-1", idempotencyKey: "terminal", transactionId: "transaction-1", currentState: "VOIDED", nextState: "POSTED", expectedVersion: 4,
+      userId: "user-1", idempotencyKey: "terminal", transaction: { id: "transaction-1", kind: "EXPENSE", state: "VOIDED", amount: "30.00", currency: "LKR", effectiveDate: "2026-08-29", expectedVersion: 4 }, nextState: "POSTED",
     })).toThrow("not allowed");
   });
 
@@ -78,10 +85,11 @@ describe("transaction write commands", () => {
         kind: "EXPENSE",
         state: "POSTED",
         version: 4,
+        expectedVersion: 4,
         amount: "30.00",
         currency: "LKR",
         effectiveDate: "2026-08-29",
-        postings: balancedPostings.map((item) => ({ ...item, reversed: false })),
+        postings: balancedPostings.map((item) => ({ ...item, version: item.expectedVersion, reversed: false })),
       },
     });
 
@@ -91,9 +99,9 @@ describe("transaction write commands", () => {
       expect.objectContaining({ id: "reversal:transaction-1:posting-credit", parentPostingId: "posting-credit", direction: "DEBIT" }),
     ]);
     expect(command.compareAndSet).toEqual(expect.arrayContaining([
-      { aggregate: "transaction", id: "transaction-1", expectedVersion: 4, nextState: "REVERSED", nextVersion: 5 },
-      { aggregate: "posting", id: "posting-debit", expectedVersion: 1, reversed: true },
-      { aggregate: "posting", id: "posting-credit", expectedVersion: 2, reversed: true },
+      expect.objectContaining({ aggregate: "transaction", id: "transaction-1", expectedVersion: 4, nextState: "REVERSED", nextVersion: 5 }),
+      expect.objectContaining({ aggregate: "posting", id: "posting-debit", expectedVersion: 1, reversed: true }),
+      expect.objectContaining({ aggregate: "posting", id: "posting-credit", expectedVersion: 2, reversed: true }),
     ]));
 
     for (const state of ["PENDING", "VOIDED", "REVERSED"] as const) {
@@ -104,5 +112,91 @@ describe("transaction write commands", () => {
     expect(() => createReversalWriteCommand({
       userId: "user-1", idempotencyKey: "double", source: { ...command.source, postings: command.source.postings.map((item) => ({ ...item, reversed: true })) },
     })).toThrow("eligible");
+  });
+
+  it("places idempotency on the transaction header and rejects invalid calendar dates", () => {
+    const input = {
+      userId: "user-1",
+      idempotencyKey: "header-idempotency",
+      transaction: {
+        id: "transaction-date",
+        kind: "EXPENSE",
+        state: "POSTED",
+        amount: "30.00",
+        currency: "LKR",
+        effectiveDate: "2026-02-28",
+        expectedVersion: 0,
+      },
+      postings: balancedPostings,
+    };
+
+    expect(createTransactionWriteCommand(input).header.idempotencyKey).toBe("header-idempotency");
+    expect(() => createTransactionWriteCommand({
+      ...input,
+      transaction: { ...input.transaction, effectiveDate: "2026-99-99" },
+    })).toThrow();
+    expect(() => createTransactionWriteCommand({
+      ...input,
+      transaction: { ...input.transaction, effectiveDate: "2026-02-29" },
+    })).toThrow();
+  });
+
+  it("emits real immutable header state patches and authoritative audit metadata", () => {
+    const command = createTransactionStateTransitionCommand({
+      userId: "user-1",
+      idempotencyKey: "post-header",
+      transaction: {
+        id: "transaction-1",
+        kind: "EXPENSE",
+        state: "PENDING",
+        amount: "30.00",
+        currency: "LKR",
+        effectiveDate: "2026-08-29",
+        expectedVersion: 4,
+      },
+      nextState: "POSTED",
+    });
+
+    expect(command.header).toMatchObject({ id: "transaction-1", kind: "EXPENSE", state: "POSTED", amount: "30.00", currency: "LKR", effectiveDate: "2026-08-29", idempotencyKey: "post-header" });
+    expect(command.compareAndSet).toEqual([
+      expect.objectContaining({ aggregate: "transaction", id: "transaction-1", userId: "user-1", expectedVersion: 4, nextVersion: 5, nextState: "POSTED" }),
+    ]);
+    expect(command.audit.payload).toEqual({ transactionId: "transaction-1", previousState: "PENDING", nextState: "POSTED", expectedVersion: 4, nextVersion: 5 });
+  });
+
+  it("requires matching reversal versions and guards every parent posting with user/version/reversed CAS", () => {
+    const source = {
+      id: "transaction-1",
+      kind: "EXPENSE",
+      state: "POSTED",
+      version: 4,
+      expectedVersion: 4,
+      amount: "30.00",
+      currency: "LKR",
+      effectiveDate: "2026-08-29",
+      postings: balancedPostings.map((item) => ({ ...item, version: item.expectedVersion, reversed: false })),
+    };
+
+    const command = createReversalWriteCommand({ userId: "user-1", idempotencyKey: "reversal-cas", source });
+    expect(command.compareAndSet).toEqual(expect.arrayContaining([
+      expect.objectContaining({ aggregate: "posting", id: "posting-debit", userId: "user-1", expectedVersion: 1, expectedReversed: false, nextVersion: 2, reversed: true }),
+      expect.objectContaining({ aggregate: "posting", id: "posting-credit", userId: "user-1", expectedVersion: 2, expectedReversed: false, nextVersion: 3, reversed: true }),
+    ]));
+    expect(() => createReversalWriteCommand({
+      userId: "user-1", idempotencyKey: "stale-reversal", source: { ...source, expectedVersion: 3 },
+    })).toThrow("stale");
+  });
+
+  it("rejects all terminal transaction and posting transition paths", () => {
+    for (const terminal of ["VOIDED", "REVERSED", "AMENDED"] as const) {
+      for (const next of ["PENDING", "POSTED", "VOIDED", "REVERSED", "AMENDED"] as const) {
+        expect(() => transitionTransactionState(terminal, next, 3)).toThrow();
+      }
+    }
+    for (const terminal of ["CLEARED", "FAILED", "CANCELLED"] as const) {
+      for (const next of ["PENDING", "CLEARED", "FAILED", "CANCELLED"] as const) {
+        expect(() => transitionPostingState(terminal, next, 3)).toThrow();
+      }
+    }
   });
 });
