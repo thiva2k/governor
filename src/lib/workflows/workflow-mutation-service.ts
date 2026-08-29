@@ -1,10 +1,13 @@
 import "server-only";
 
+import { createHash } from "node:crypto";
+
 import { createImpulseWriteCommand } from "../app/impulse/impulse-service";
 import { transitionPaydayCycle } from "../app/payday/payday-state-machine";
 import { createPaydayWriteCommand } from "../app/payday/payday-service";
 import { createRecurringTransitionCommand } from "../app/recurring/recurring-service";
 import { createMilestoneReviewCommand } from "../app/savings-goals/savings-goal-state-machine";
+import { createTransactionWriteCommand } from "../app/transactions/transaction-service";
 import { parseImpulseCooldownPolicy } from "../domain/impulse";
 import { createDailyCheckinCommand } from "../checkin/checkin-service";
 import { Prisma } from "../../generated/prisma/client";
@@ -16,6 +19,7 @@ export interface UpdateBudgetLimitInput {
   readonly userId: string;
   readonly budgetId: string;
   readonly limitAmount: string;
+  readonly expectedVersion: number;
   readonly idempotencyKey: string;
 }
 
@@ -65,7 +69,23 @@ export interface ConfirmPaydayInput {
   readonly cycleId: string;
   readonly expectedVersion: number;
   readonly idempotencyKey: string;
+  readonly allocations?: readonly { readonly id: string; readonly name: string; readonly amount: string; readonly isReserved: boolean }[];
+}
+
+export interface EditPaydayAllocationsInput {
+  readonly userId: string;
+  readonly cycleId: string;
+  readonly expectedVersion: number;
+  readonly idempotencyKey: string;
   readonly allocations: readonly { readonly id: string; readonly name: string; readonly amount: string; readonly isReserved: boolean }[];
+}
+
+export interface AdvancePaydayCycleInput {
+  readonly userId: string;
+  readonly cycleId: string;
+  readonly expectedVersion: number;
+  readonly event: "allocation_posted" | "allocation_effective";
+  readonly idempotencyKey: string;
 }
 
 export interface SaveRecurringExpenseInput {
@@ -110,6 +130,8 @@ export interface WorkflowMutationService {
   reviewMilestone(input: ReviewMilestoneInput): Promise<MutationResult>;
   proposePayday(input: ProposePaydayInput): Promise<MutationResult>;
   confirmPaydayAllocations(input: ConfirmPaydayInput): Promise<MutationResult>;
+  editPaydayAllocations(input: EditPaydayAllocationsInput): Promise<MutationResult>;
+  advancePaydayCycle(input: AdvancePaydayCycleInput): Promise<MutationResult>;
   saveRecurringExpense(input: SaveRecurringExpenseInput): Promise<MutationResult>;
   recordRecurringOccurrence(input: RecordRecurringOccurrenceInput): Promise<MutationResult>;
   submitDailyCheckin(input: SubmitDailyCheckinInput): Promise<MutationResult>;
@@ -131,6 +153,24 @@ function json(value: Record<string, unknown>): Prisma.InputJsonValue {
   return JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
 }
 
+function stableUuid(seed: string): string {
+  const hex = createHash("sha256").update(seed, "utf8").digest("hex");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
+
+function paydayCycleSnapshot(cycle: { readonly id: string; readonly userId: string; readonly state: string; readonly incomeAmount: { toFixed(fractionDigits: number): string }; readonly paydayDate: Date; readonly startDate: Date; readonly endDate: Date; readonly version: number }) {
+  return {
+    id: cycle.id,
+    userId: cycle.userId,
+    state: cycle.state,
+    incomeAmount: cycle.incomeAmount.toFixed(2),
+    paydayDate: cycle.paydayDate.toISOString().slice(0, 10),
+    startDate: cycle.startDate.toISOString().slice(0, 10),
+    endDate: cycle.endDate.toISOString().slice(0, 10),
+    version: cycle.version,
+  };
+}
+
 /**
  * Atomic persistence adapter for the already-accepted deterministic command
  * builders. Every mutation writes its audit/outbox descriptor in the same
@@ -142,12 +182,17 @@ export function createWorkflowMutationService(prisma = getPrisma()): WorkflowMut
       return prisma.$transaction(async (tx) => {
         if (await tx.outboxEvent.findUnique({ where: { idempotencyKey: input.idempotencyKey }, select: { id: true } })) return "IDEMPOTENT";
         const updated = await tx.budget.updateMany({
-          where: { id: input.budgetId, userId: input.userId, isArchived: false },
-          data: { limitAmount: input.limitAmount },
+          where: { id: input.budgetId, userId: input.userId, isArchived: false, version: input.expectedVersion },
+          data: { limitAmount: input.limitAmount, version: { increment: 1 } },
         });
-        if (updated.count !== 1) notOwned("Budget");
-        await tx.auditLog.create({ data: { userId: input.userId, entityType: "Budget", entityId: input.budgetId, action: "budget.limit_updated", data: { limitAmount: input.limitAmount } } });
-        await tx.outboxEvent.create({ data: { userId: input.userId, type: "budget.limit_updated", aggregateType: "Budget", aggregateId: input.budgetId, idempotencyKey: input.idempotencyKey, payload: { limitAmount: input.limitAmount } } });
+        if (updated.count !== 1) {
+          const budget = await tx.budget.findFirst({ where: { id: input.budgetId, userId: input.userId, isArchived: false }, select: { id: true } });
+          if (budget === null) notOwned("Budget");
+          stale("Budget is stale");
+        }
+        const payload = { limitAmount: input.limitAmount, expectedVersion: input.expectedVersion, nextVersion: input.expectedVersion + 1 };
+        await tx.auditLog.create({ data: { userId: input.userId, entityType: "Budget", entityId: input.budgetId, action: "budget.limit_updated", data: payload } });
+        await tx.outboxEvent.create({ data: { userId: input.userId, type: "budget.limit_updated", aggregateType: "Budget", aggregateId: input.budgetId, idempotencyKey: input.idempotencyKey, payload } });
         return "APPLIED";
       });
     },
@@ -230,14 +275,48 @@ export function createWorkflowMutationService(prisma = getPrisma()): WorkflowMut
     async confirmPaydayAllocations(input) {
       return prisma.$transaction(async (tx) => {
         if (await tx.outboxEvent.findUnique({ where: { idempotencyKey: input.idempotencyKey }, select: { id: true } })) return "IDEMPOTENT";
-        const cycle = await tx.paydayCycle.findFirst({ where: { id: input.cycleId, userId: input.userId }, select: { id: true, userId: true, state: true, incomeAmount: true, paydayDate: true, startDate: true, endDate: true, version: true } });
+        const cycle = await tx.paydayCycle.findFirst({ where: { id: input.cycleId, userId: input.userId }, include: { allocations: true } });
         if (cycle === null) notOwned("Payday cycle");
-        const command = createPaydayWriteCommand({ userId: input.userId, idempotencyKey: input.idempotencyKey, cycle: { ...cycle, incomeAmount: cycle.incomeAmount.toFixed(2), paydayDate: cycle.paydayDate.toISOString().slice(0, 10), startDate: cycle.startDate.toISOString().slice(0, 10), endDate: cycle.endDate.toISOString().slice(0, 10) }, event: "allocate_confirm", expectedVersion: input.expectedVersion, allocations: input.allocations });
+        const allocations = input.allocations ?? cycle.allocations.map((allocation) => ({ id: allocation.id, name: allocation.name, amount: allocation.amount.toFixed(2), isReserved: allocation.isReserved }));
+        const command = createPaydayWriteCommand({ userId: input.userId, idempotencyKey: input.idempotencyKey, cycle: paydayCycleSnapshot(cycle), event: "allocate_confirm", expectedVersion: input.expectedVersion, allocations });
         const updated = await tx.paydayCycle.updateMany({ where: { id: command.cycle.id, userId: input.userId, state: command.cycle.expectedState, version: command.cycle.expectedVersion }, data: { state: command.cycle.nextState, version: command.cycle.nextVersion } });
         if (updated.count !== 1) stale("Payday cycle is stale");
+        if (input.allocations !== undefined) await tx.paydayAllocation.createMany({ data: command.allocations.map((allocation) => ({ id: allocation.id, paydayCycleId: allocation.paydayCycleId, name: allocation.name, amount: allocation.amount, isReserved: allocation.isReserved, isRepresented: allocation.isRepresented })) });
+        await tx.auditLog.create({ data: { userId: command.audit.userId, entityType: command.audit.entityType, entityId: command.audit.entityId, action: command.audit.action, data: json(command.audit.data) } });
+        await tx.outboxEvent.create({ data: { userId: command.outbox.userId, type: command.outbox.type, aggregateType: command.outbox.aggregateType, aggregateId: command.outbox.aggregateId, expectedState: command.outbox.expectedState, idempotencyKey: command.outbox.idempotencyKey, effectiveLocalDate: dateOnly(cycle.paydayDate.toISOString().slice(0, 10)), payload: json(command.outbox.payload) } });
+        return "APPLIED";
+      });
+    },
+
+    async editPaydayAllocations(input) {
+      return prisma.$transaction(async (tx) => {
+        if (await tx.outboxEvent.findUnique({ where: { idempotencyKey: input.idempotencyKey }, select: { id: true } })) return "IDEMPOTENT";
+        const cycle = await tx.paydayCycle.findFirst({ where: { id: input.cycleId, userId: input.userId }, include: { allocations: true } });
+        if (cycle === null) notOwned("Payday cycle");
+        const command = createPaydayWriteCommand({ userId: input.userId, idempotencyKey: input.idempotencyKey, cycle: paydayCycleSnapshot(cycle), event: "allocation_edit", expectedVersion: input.expectedVersion, allocations: input.allocations });
+        const updated = await tx.paydayCycle.updateMany({ where: { id: command.cycle.id, userId: input.userId, state: command.cycle.expectedState, version: command.cycle.expectedVersion }, data: { state: command.cycle.nextState, version: command.cycle.nextVersion } });
+        if (updated.count !== 1) stale("Payday cycle is stale");
+        // These are a PROPOSED draft, not posted financial records. The audit payload
+        // preserves the replaced draft identities before the replacement is written.
+        await tx.paydayAllocation.deleteMany({ where: { paydayCycleId: cycle.id } });
         await tx.paydayAllocation.createMany({ data: command.allocations.map((allocation) => ({ id: allocation.id, paydayCycleId: allocation.paydayCycleId, name: allocation.name, amount: allocation.amount, isReserved: allocation.isReserved, isRepresented: allocation.isRepresented })) });
-        await tx.auditLog.create({ data: { userId: command.audit.userId, entityType: command.audit.entityType, entityId: command.audit.entityId, action: command.audit.action, data: command.audit.data } });
-        await tx.outboxEvent.create({ data: { userId: command.outbox.userId, type: command.outbox.type, aggregateType: command.outbox.aggregateType, aggregateId: command.outbox.aggregateId, expectedState: command.outbox.expectedState, idempotencyKey: command.outbox.idempotencyKey, payload: command.outbox.payload } });
+        const payload = { ...command.audit.data, replacedAllocationIds: cycle.allocations.map((allocation) => allocation.id) };
+        await tx.auditLog.create({ data: { userId: command.audit.userId, entityType: command.audit.entityType, entityId: command.audit.entityId, action: command.audit.action, data: json(payload) } });
+        await tx.outboxEvent.create({ data: { userId: command.outbox.userId, type: command.outbox.type, aggregateType: command.outbox.aggregateType, aggregateId: command.outbox.aggregateId, expectedState: command.outbox.expectedState, idempotencyKey: command.outbox.idempotencyKey, effectiveLocalDate: dateOnly(cycle.paydayDate.toISOString().slice(0, 10)), payload: json(payload) } });
+        return "APPLIED";
+      });
+    },
+
+    async advancePaydayCycle(input) {
+      return prisma.$transaction(async (tx) => {
+        if (await tx.outboxEvent.findUnique({ where: { idempotencyKey: input.idempotencyKey }, select: { id: true } })) return "IDEMPOTENT";
+        const cycle = await tx.paydayCycle.findFirst({ where: { id: input.cycleId, userId: input.userId }, select: { id: true, userId: true, state: true, incomeAmount: true, paydayDate: true, startDate: true, endDate: true, version: true } });
+        if (cycle === null) notOwned("Payday cycle");
+        const command = createPaydayWriteCommand({ userId: input.userId, idempotencyKey: input.idempotencyKey, cycle: paydayCycleSnapshot(cycle), event: input.event, expectedVersion: input.expectedVersion, allocations: [] });
+        const updated = await tx.paydayCycle.updateMany({ where: { id: command.cycle.id, userId: input.userId, state: command.cycle.expectedState, version: command.cycle.expectedVersion }, data: { state: command.cycle.nextState, version: command.cycle.nextVersion } });
+        if (updated.count !== 1) stale("Payday cycle is stale");
+        await tx.auditLog.create({ data: { userId: command.audit.userId, entityType: command.audit.entityType, entityId: command.audit.entityId, action: command.audit.action, data: json(command.audit.data) } });
+        await tx.outboxEvent.create({ data: { userId: command.outbox.userId, type: command.outbox.type, aggregateType: command.outbox.aggregateType, aggregateId: command.outbox.aggregateId, expectedState: command.outbox.expectedState, idempotencyKey: command.outbox.idempotencyKey, effectiveLocalDate: dateOnly(cycle.paydayDate.toISOString().slice(0, 10)), payload: json(command.outbox.payload) } });
         return "APPLIED";
       });
     },
@@ -273,6 +352,32 @@ export function createWorkflowMutationService(prisma = getPrisma()): WorkflowMut
         const command = createRecurringTransitionCommand({ userId: input.userId, idempotencyKey: input.idempotencyKey, occurrence: { id: occurrence.id, recurringExpenseId: occurrence.recurringExpenseId, dueDate: occurrence.dueDate.toISOString().slice(0, 10), state: occurrence.state, amountDue: occurrence.amountDue.toFixed(2), amountPaid: occurrence.amountPaid.toFixed(2), version: occurrence.version }, expense: { id: occurrence.recurringExpense.id, userId: occurrence.recurringExpense.userId, categoryId: occurrence.recurringExpense.categoryId, name: occurrence.recurringExpense.name, amount: occurrence.recurringExpense.amount.toFixed(2), priority: occurrence.recurringExpense.priority, dueDay: occurrence.recurringExpense.dueDay, isEnabled: occurrence.recurringExpense.isEnabled, isOneOff: occurrence.recurringExpense.isOneOff }, expectedVersion: input.expectedVersion, event: input.event, ...(input.paymentAmount === undefined ? {} : { paymentAmount: input.paymentAmount }) });
         const updated = await tx.recurringOccurrence.updateMany({ where: { id: command.occurrence.id, state: command.occurrence.expectedState, version: command.occurrence.expectedVersion, recurringExpense: { userId: input.userId } }, data: { state: command.occurrence.nextState, version: command.occurrence.nextVersion, amountPaid: "amountPaid" in command.occurrence ? command.occurrence.amountPaid : undefined } });
         if (updated.count !== 1) stale("Recurring occurrence is stale");
+        if (command.paymentEffect !== undefined) {
+          const accounts = await tx.financialAccount.findMany({ where: { userId: input.userId }, select: { id: true, userId: true, isSpendingAccount: true, accountType: true } });
+          const spending = accounts.find((account) => account.isSpendingAccount);
+          const clearing = accounts.find((account) => account.accountType === "OTHER" && account.id !== spending?.id);
+          if (spending === undefined || clearing === undefined) notOwned("Recurring payment accounts");
+          if (occurrence.recurringExpense.categoryId !== null) {
+            const category = await tx.category.findFirst({ where: { id: occurrence.recurringExpense.categoryId, userId: input.userId, isArchived: false }, select: { id: true } });
+            if (category === null) notOwned("Recurring payment category");
+          }
+          const transactionId = stableUuid(`recurring-payment:${input.userId}:${occurrence.id}:${input.idempotencyKey}`);
+          const transactionKey = `${input.idempotencyKey}:transaction`;
+          const transaction = createTransactionWriteCommand({
+            userId: input.userId,
+            idempotencyKey: transactionKey,
+            transaction: { id: transactionId, kind: "EXPENSE", state: "POSTED", amount: command.paymentEffect.amount, currency: "LKR", effectiveDate: occurrence.dueDate.toISOString().slice(0, 10), expectedVersion: 0 },
+            postings: [
+              { id: stableUuid(`recurring-payment:debit:${transactionId}`), accountId: spending.id, amount: command.paymentEffect.amount, direction: "DEBIT", status: "CLEARED", expectedVersion: 0 },
+              { id: stableUuid(`recurring-payment:credit:${transactionId}`), accountId: clearing.id, amount: command.paymentEffect.amount, direction: "CREDIT", status: "CLEARED", expectedVersion: 0 },
+            ],
+          });
+          const effectiveDate = occurrence.dueDate.toISOString().slice(0, 10);
+          await tx.transaction.create({ data: { id: transactionId, userId: input.userId, kind: "EXPENSE", state: "POSTED", amount: command.paymentEffect.amount, currency: "LKR", effectiveDate: dateOnly(effectiveDate), notes: `Recurring payment: ${occurrence.recurringExpense.name}`, source: "SYSTEM", idempotencyKey: transactionKey } });
+          await tx.transactionPosting.createMany({ data: transaction.postings.map((posting) => ({ id: posting.id, userId: input.userId, transactionId, accountId: posting.accountId, ...(posting.direction === "DEBIT" && occurrence.recurringExpense.categoryId !== null ? { categoryId: occurrence.recurringExpense.categoryId } : {}), recurringOccurrenceId: occurrence.id, amount: posting.amount, direction: posting.direction, status: posting.status, merchant: occurrence.recurringExpense.name, effectiveDate: dateOnly(effectiveDate), notes: `Recurring payment: ${occurrence.recurringExpense.name}`, recurring: true, source: "SYSTEM" })) });
+          await tx.auditLog.create({ data: { userId: input.userId, entityType: "Transaction", entityId: transactionId, action: transaction.audit.action, data: json(transaction.audit.payload) } });
+          await tx.outboxEvent.create({ data: { userId: input.userId, type: transaction.outbox.type, aggregateType: "Transaction", aggregateId: transactionId, idempotencyKey: transaction.outbox.idempotencyKey, effectiveLocalDate: dateOnly(effectiveDate), payload: json(transaction.outbox.payload) } });
+        }
         await tx.auditLog.create({ data: { userId: command.audit.userId, entityType: command.audit.entityType, entityId: command.audit.entityId, action: command.audit.action, data: json(command.audit.data) } });
         await tx.outboxEvent.create({ data: { userId: command.outbox.userId, type: command.outbox.type, aggregateType: command.outbox.aggregateType, aggregateId: command.outbox.aggregateId, expectedState: command.outbox.expectedState, idempotencyKey: command.outbox.idempotencyKey, effectiveLocalDate: dateOnly(command.outbox.effectiveLocalDate), payload: json(command.outbox.payload) } });
         return "APPLIED";
