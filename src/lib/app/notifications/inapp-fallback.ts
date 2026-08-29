@@ -1,16 +1,18 @@
 import { z } from "zod";
 
+import { parseNotificationPayload } from "../../domain/notification";
+
 type Permission = "unsupported" | "prompt" | "granted" | "denied";
 type DeliveryState = "PENDING" | "SENT" | "STALE" | "FAILED" | "DEAD_LETTER";
 const notificationSchema = z.object({ id: z.string().uuid(), userId: z.string().uuid(), type: z.enum(["PAYDAY", "MORNING", "EVENING", "BUDGET_WARNING", "IMPULSE_COMPLETE", "SAVINGS_MILESTONE"]), effectiveLocalDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), isRoutine: z.boolean(), payload: z.record(z.string(), z.unknown()) }).strict();
 
 export function createInAppFallbackCard(input: { notification: unknown; permission: Permission; hasActiveSubscription: boolean; deliveryState: DeliveryState; routineCardExists: boolean }) {
   const notification = notificationSchema.parse(input.notification);
-  if (Object.keys(notification.payload).some((name) => /text|message|title|body|copy|quote|password|token|account.?number|p256dh|auth|endpoint/i.test(name))) throw new RangeError("Notification payload contains a prohibited field");
+  const payload = parseNotificationPayload(notification.type, notification.payload);
   const externalFailed = input.deliveryState === "STALE" || input.deliveryState === "FAILED" || input.deliveryState === "DEAD_LETTER";
   if (notification.isRoutine && input.routineCardExists) return null;
   if (input.permission === "granted" && input.hasActiveSubscription && !externalFailed) return null;
-  const copy = fallbackCopy(notification.type, notification.payload);
+  const copy = fallbackCopy(notification.type, payload);
   return Object.freeze({ id: `notification:${notification.id}`, notificationId: notification.id, ...copy, effectiveLocalDate: notification.effectiveLocalDate, readId: `notification:${notification.id}:read`, dismissId: `notification:${notification.id}:dismiss` });
 }
 

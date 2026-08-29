@@ -15,15 +15,26 @@ export function parseBrowserPushSubscription(input: unknown) {
   let endpoint: URL;
   try { endpoint = new URL(subscription.endpoint); } catch { throw new TypeError("Push subscription endpoint must be a valid URL"); }
   if (endpoint.protocol !== "https:") throw new RangeError("Push subscription endpoint must use HTTPS");
-  return Object.freeze({ endpoint: subscription.endpoint, keys: Object.freeze({ ...subscription.keys }) });
+  return Object.freeze({ endpoint: endpoint.toString(), keys: Object.freeze({ ...subscription.keys }) });
 }
 
 export function createPushSubscriptionUpsert(input: unknown): PushSubscriptionUpsert {
-  const command = z.object({ userId: id, subscriptionId: id, browserSubscription: z.unknown(), existing: z.object({ id, userId: id, version: z.number().int().nonnegative() }).strict().nullable() }).strict().parse(input);
+  const command = z.object({ userId: id, subscriptionId: id, browserSubscription: z.unknown(), existingForEndpoint: z.object({ id, userId: id, endpoint: z.string().max(2048), version: z.number().int().nonnegative() }).strict().nullable() }).strict().parse(input);
   const browserSubscription = parseBrowserPushSubscription(command.browserSubscription);
-  if (command.existing && command.existing.userId !== command.userId) throw new RangeError("Push subscription endpoint is already owned by another user");
-  if (command.existing) return Object.freeze({ operation: "NOOP" as const, reason: "already_owned" as const, subscription: { id: command.existing.id, version: command.existing.version } });
+  if (command.existingForEndpoint) {
+    const existingEndpoint = normalizeEndpoint(command.existingForEndpoint.endpoint);
+    if (existingEndpoint !== browserSubscription.endpoint) throw new RangeError("Push subscription endpoint snapshot does not match input endpoint");
+    if (command.existingForEndpoint.userId !== command.userId) throw new RangeError("Push subscription endpoint is already owned by another user");
+    return Object.freeze({ operation: "NOOP" as const, reason: "already_owned" as const, subscription: { id: command.existingForEndpoint.id, version: command.existingForEndpoint.version } });
+  }
   return Object.freeze({ operation: "CREATE" as const, subscription: { id: command.subscriptionId, userId: command.userId, endpoint: browserSubscription.endpoint, p256dh: browserSubscription.keys.p256dh, auth: browserSubscription.keys.auth, version: 0 }, audit: { userId: command.userId, entityType: "PushSubscription" as const, entityId: command.subscriptionId, action: "push_subscription.created" as const, data: { operation: "create" as const } } });
+}
+
+function normalizeEndpoint(value: string): string {
+  let endpoint: URL;
+  try { endpoint = new URL(value); } catch { throw new TypeError("Push subscription endpoint must be a valid URL"); }
+  if (endpoint.protocol !== "https:") throw new RangeError("Push subscription endpoint must use HTTPS");
+  return endpoint.toString();
 }
 
 export function createUnsubscribeCommand(input: unknown) {
