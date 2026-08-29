@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { PrismaPg } from "@prisma/adapter-pg";
 
-import { createImportPreview, createImportCommitCommand } from "../../../src/lib/app/import/import-service";
+import { createImportPreview, createImportCommitCommand, persistImportRowWithDedupeClaim } from "../../../src/lib/app/import/import-service";
 import { createImportMapping } from "../../../src/lib/app/import/import-mapper";
 import { PrismaClient } from "../../../src/generated/prisma/client";
 
@@ -23,6 +23,10 @@ const input = {
 };
 
 describe("import service integration contract", () => {
+  it("exposes an atomic claim-or-conflict persistence handoff", () => {
+    expect(persistImportRowWithDedupeClaim).toBeTypeOf("function");
+  });
+
   it("is deterministic across retries and distinguishes batch duplicates from persisted conflicts", () => {
     const first = createImportPreview(input);
     const retry = createImportPreview(input);
@@ -71,7 +75,7 @@ const databaseUrl = process.env.DATABASE_URL;
 const describeDatabase = databaseUrl ? describe : describe.skip;
 
 describeDatabase("PostgreSQL import lifecycle persistence", () => {
-  it("enforces same-batch and cross-batch dedupe keys while allowing a different owner account", async () => {
+  it("persists same-batch and cross-batch collisions as reviewable conflicts without a NULL bypass", async () => {
     const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl! }) });
     const suffix = crypto.randomUUID();
     const user = await prisma.user.create({ data: { email: `task11-${suffix}@example.test` } });
@@ -88,20 +92,21 @@ describeDatabase("PostgreSQL import lifecycle persistence", () => {
       },
     });
     try {
-      const row = { importBatchId: batch.id, accountId: account.id, provider: "MANUAL" as const, dedupeKey: "manual:dedupe-1", fingerprint: "same-fingerprint", amount: "1.00", effectiveDate: new Date("2026-08-29T00:00:00.000Z"), raw: {}, state: "PARSED" as const };
-      await prisma.importRow.create({ data: row });
-      await expect(prisma.importRow.create({ data: { ...row, fingerprint: "different-fingerprint" } })).rejects.toThrow();
+      const row = { id: crypto.randomUUID(), importBatchId: batch.id, accountId: account.id, provider: "MANUAL" as const, dedupeKey: "manual:dedupe-1", fingerprint: "same-fingerprint", amount: "1.00", effectiveDate: "2026-08-29", raw: {} };
+      await expect(persistImportRowWithDedupeClaim(prisma, row)).resolves.toMatchObject({ state: "PARSED" });
+      await expect(persistImportRowWithDedupeClaim(prisma, { ...row, id: crypto.randomUUID(), fingerprint: "different-fingerprint" })).resolves.toMatchObject({ state: "CONFLICT" });
       const secondBatch = await prisma.importBatch.create({ data: { userId: user.id, idempotencyKey: `task11-second-${suffix}`, uploadDigest: `sha256:second-${suffix}`, mapping: {}, effectiveLocalDate: new Date("2026-08-29T00:00:00.000Z") } });
-      await expect(prisma.importRow.create({ data: { ...row, importBatchId: secondBatch.id } })).rejects.toThrow();
+      await expect(persistImportRowWithDedupeClaim(prisma, { ...row, id: crypto.randomUUID(), importBatchId: secondBatch.id })).resolves.toMatchObject({ state: "CONFLICT" });
       const [parallelOne, parallelTwo] = await Promise.all(["one", "two"].map((label) => prisma.importBatch.create({ data: { userId: user.id, idempotencyKey: `task11-parallel-${label}-${suffix}`, uploadDigest: `sha256:parallel-${label}-${suffix}`, mapping: {}, effectiveLocalDate: new Date("2026-08-29T00:00:00.000Z") } })));
       const concurrent = await Promise.allSettled([
-        prisma.importRow.create({ data: { ...row, importBatchId: parallelOne.id, dedupeKey: "manual:parallel" } }),
-        prisma.importRow.create({ data: { ...row, importBatchId: parallelTwo.id, dedupeKey: "manual:parallel" } }),
+        persistImportRowWithDedupeClaim(prisma, { ...row, id: crypto.randomUUID(), importBatchId: parallelOne.id, dedupeKey: "manual:parallel" }),
+        persistImportRowWithDedupeClaim(prisma, { ...row, id: crypto.randomUUID(), importBatchId: parallelTwo.id, dedupeKey: "manual:parallel" }),
       ]);
-      expect(concurrent.filter((result) => result.status === "fulfilled")).toHaveLength(1);
-      expect(concurrent.filter((result) => result.status === "rejected")).toHaveLength(1);
+      expect(concurrent).toEqual(expect.arrayContaining([expect.objectContaining({ status: "fulfilled", value: expect.objectContaining({ state: "PARSED" }) }), expect.objectContaining({ status: "fulfilled", value: expect.objectContaining({ state: "CONFLICT" }) })]));
       const otherBatch = await prisma.importBatch.create({ data: { userId: otherUser.id, idempotencyKey: `task11-other-${suffix}`, uploadDigest: `sha256:other-${suffix}`, mapping: {}, effectiveLocalDate: new Date("2026-08-29T00:00:00.000Z") } });
-      await expect(prisma.importRow.create({ data: { ...row, importBatchId: otherBatch.id, accountId: otherAccount.id } })).resolves.toBeDefined();
+      await expect(persistImportRowWithDedupeClaim(prisma, { ...row, id: crypto.randomUUID(), importBatchId: otherBatch.id, accountId: otherAccount.id })).resolves.toMatchObject({ state: "PARSED" });
+      await expect(persistImportRowWithDedupeClaim(prisma, { ...row, id: crypto.randomUUID(), accountId: undefined })).rejects.toThrow();
+      await expect(prisma.$executeRawUnsafe(`INSERT INTO "ImportRow" ("id", "importBatchId", "accountId", "provider", "state", "version", "dedupeKey", "fingerprint", "amount", "effectiveDate", "raw", "createdAt") VALUES ('${crypto.randomUUID()}', '${batch.id}', NULL, 'MANUAL', 'PARSED', 0, NULL, 'null-bypass', 1, DATE '2026-08-29', '{}'::jsonb, NOW())`)).rejects.toThrow();
       await expect(prisma.importBatch.create({ data: { userId: user.id, idempotencyKey: batch.idempotencyKey, uploadDigest: `sha256:retry-${suffix}`, mapping: {}, effectiveLocalDate: new Date("2026-08-29T00:00:00.000Z") } })).rejects.toThrow();
     } finally {
       await prisma.importBatch.deleteMany({ where: { userId: user.id } });
