@@ -4,14 +4,15 @@
 
 - The approved plan lists `src/lib/app/safe-to-spend/safe-to-spend.test.ts` among exact files, but the brief separately designates `tests/unit/app/safe-to-spend.test.ts` as the explicit RED source of truth. The suite exists only at that explicit RED path; no duplicate `src` test was created.
 - A duplicate encumbrance is identified by its stable `id`. Identical canonical source records are counted once; the same id with a different amount, state, date, priority, or represented flag fails closed.
-- A recompute marker uses version `0` as the expected absent-marker version. `CREATE` advances it to `1`; a matching source version and deterministic input/result fingerprint is `NOOP`; any other source/fingerprint combination is `UPDATE` and advances the current marker version.
+- A recompute marker is scoped to `userId` and `periodKey`, and uses version `0` as the expected absent-marker version. `CREATE` advances it to `1`. Source versions are non-negative safe integers under a complete-snapshot policy: the same source version and fingerprint is `NOOP`; the same source version with a different fingerprint fails closed; a lower version is stale; only a higher version performs `UPDATE` and advances the marker version.
 
 ## Contract delivered
 
 - The pure domain engine uses `MoneyValue` for all money operations and returns two-decimal strings from the app command.
 - It derives the spending balance from non-terminal cleared spending-account postings, shows signed pending spending postings separately, includes transfer postings in the real account balance, and never classifies the transaction kind as income, expense, or budget usage.
-- Essential/important recurring residuals through the next local salary date, unrepresented confirmed/reserved/partially-consumed allocations, and the safety buffer are each subtracted exactly once. Optional, terminal, after-payday, represented, pending-bank, and discretionary-ceiling values are excluded.
-- The app command performs validation and produces a declarative, deterministic `CREATE`/`UPDATE`/`NOOP` marker CAS with expected/next versions, owner/period scope, source version, and a canonical input/result fingerprint. It performs no DB writes and uses no clock or randomness.
+- Essential/important residuals from every nonterminal recurring state through and including the next local salary date, unrepresented confirmed/reserved/partially-consumed allocations, and the safety buffer are each subtracted exactly once. Optional, paid/skipped/cancelled, after-payday, represented, pending-bank, and discretionary-ceiling values are excluded.
+- Local dates use strict calendar-component validation, including leap years; invalid normalized dates such as `2026-02-30` and `2026-04-31` are rejected.
+- The app command validates every externally supplied posting, recurring, and allocation enum before domain mapping. It produces a declarative, deterministic `CREATE`/`UPDATE`/`NOOP` marker CAS with current marker `userId`/`periodKey` scope validation, expected/next versions, source version, and a canonical input/result fingerprint. It performs no DB writes and uses no clock or randomness.
 
 ## Immutable RED evidence
 
@@ -30,6 +31,19 @@
 - `rtk pnpm lint` — passed with 37 existing warnings in generated Prisma files and no errors.
 - `rtk pnpm exec prisma validate` — schema valid.
 - `rtk pnpm exec next build --webpack` — completed successfully outside the sandbox after the sandbox blocked Next child-process creation; compilation, TypeScript, static generation, optimization, and trace collection all passed.
+
+## Review correction RED/GREEN evidence
+
+- RED commit: `cbc74cb3081b5e133ffa91fea96709ffdc7a097e` — `test(safe-to-spend): cover conservative recompute guards`
+- GREEN commit: `dc2506629c327e8cfb0f3acd531a63f940fff392` — `fix(safe-to-spend): harden recompute snapshots`
+- Both commits have author and committer `thiva2k <178917250+thiva2k@users.noreply.github.com>`.
+- New RED command: `rtk pnpm test:unit tests/unit/app/safe-to-spend.test.ts`; it failed before production changes because the old app boundary required the retired owner/period snapshot shape.
+- New GREEN command: `rtk pnpm test:unit tests/unit/app/safe-to-spend.test.ts` — 13 passed.
+- `rtk pnpm test:unit` — 12 files and 98 tests passed.
+- `rtk pnpm typecheck` — no errors.
+- `rtk pnpm lint` — passed with the same 37 generated-Prisma warnings and no errors.
+- `rtk pnpm exec prisma validate` — schema valid.
+- `rtk pnpm exec next build --webpack` — compilation, TypeScript, static generation, optimization, and trace collection passed.
 
 ## Concerns
 
