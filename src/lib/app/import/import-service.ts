@@ -66,9 +66,10 @@ const commitInput = z.strictObject({
 
 const importRowClaimInput = z.strictObject({
   id: uuid,
+  userId: uuid,
   importBatchId: uuid,
   accountId: uuid,
-  provider: z.literal("MANUAL"),
+  idempotencyKey,
   dedupeKey: z.string().min(1).max(512),
   fingerprint: z.string().min(1).max(128),
   amount: z.string().regex(/^(?:0|[1-9]\d*)\.\d{2}$/).refine((value) => value !== "0.00"),
@@ -81,26 +82,45 @@ const importRowClaimInput = z.strictObject({
  * `ON CONFLICT DO NOTHING` lets the same transaction persist a reviewable
  * conflict row after a uniqueness contention instead of losing the source row.
  */
-export async function persistImportRowWithDedupeClaim(prisma: PrismaClient, input: unknown): Promise<{ readonly id: string; readonly state: "PARSED" | "CONFLICT" }> {
+export async function persistImportRowWithDedupeClaim(prisma: PrismaClient, input: unknown): Promise<{ readonly id: string; readonly state: "PARSED" | "CONFLICT" | "PENDING_RECONCILIATION" | "IMPORTED" }> {
   const row = importRowClaimInput.parse(input);
   return prisma.$transaction(async (transaction) => {
+    const [batch, account] = await Promise.all([
+      transaction.importBatch.findFirst({ where: { id: row.importBatchId, userId: row.userId }, select: { id: true, userId: true, provider: true } }),
+      transaction.financialAccount.findFirst({ where: { id: row.accountId, userId: row.userId }, select: { id: true, userId: true } }),
+    ]);
+    if (!batch || !account) throw new RangeError("Import row batch or account is outside the authenticated owner scope");
+
+    const existing = await transaction.importRow.findUnique({
+      where: { id: row.id },
+      select: { id: true, importBatchId: true, accountId: true, provider: true, state: true, dedupeKey: true, dedupeClaimKey: true, idempotencyKey: true, fingerprint: true, amount: true, effectiveDate: true, raw: true, importBatch: { select: { userId: true } } },
+    });
+    if (existing) return existingImportRowResult(existing, row, batch.provider);
+
     const claimed = await transaction.$queryRaw<Array<{ id: string }>>`
-      INSERT INTO "ImportRow" ("id", "importBatchId", "accountId", "provider", "state", "version", "dedupeKey", "dedupeClaimKey", "fingerprint", "amount", "effectiveDate", "raw", "createdAt")
-      VALUES (${row.id}::uuid, ${row.importBatchId}::uuid, ${row.accountId}::uuid, ${row.provider}::"SyncProvider", 'PARSED'::"ImportRowState", 0, ${row.dedupeKey}, ${row.dedupeKey}, ${row.fingerprint}, ${row.amount}::numeric, ${row.effectiveDate}::date, ${JSON.stringify(row.raw)}::jsonb, NOW())
+      INSERT INTO "ImportRow" ("id", "importBatchId", "accountId", "provider", "state", "version", "dedupeKey", "dedupeClaimKey", "idempotencyKey", "fingerprint", "amount", "effectiveDate", "raw", "createdAt")
+      VALUES (${row.id}::uuid, ${row.importBatchId}::uuid, ${row.accountId}::uuid, ${batch.provider}::"SyncProvider", 'PARSED'::"ImportRowState", 0, ${row.dedupeKey}, ${row.dedupeKey}, ${row.idempotencyKey}, ${row.fingerprint}, ${row.amount}::numeric, ${row.effectiveDate}::date, ${JSON.stringify(row.raw)}::jsonb, NOW())
       ON CONFLICT DO NOTHING
       RETURNING "id"
     `;
     if (claimed.length === 1) return Object.freeze({ id: row.id, state: "PARSED" as const });
+
+    const concurrentRetry = await transaction.importRow.findUnique({
+      where: { id: row.id },
+      select: { id: true, importBatchId: true, accountId: true, provider: true, state: true, dedupeKey: true, dedupeClaimKey: true, idempotencyKey: true, fingerprint: true, amount: true, effectiveDate: true, raw: true, importBatch: { select: { userId: true } } },
+    });
+    if (concurrentRetry) return existingImportRowResult(concurrentRetry, row, batch.provider);
 
     const conflict = await transaction.importRow.create({
       data: {
         id: row.id,
         importBatchId: row.importBatchId,
         accountId: row.accountId,
-        provider: row.provider,
+        provider: batch.provider,
         state: "CONFLICT",
         dedupeKey: row.dedupeKey,
         dedupeClaimKey: null,
+        idempotencyKey: row.idempotencyKey,
         fingerprint: row.fingerprint,
         amount: row.amount,
         effectiveDate: new Date(`${row.effectiveDate}T00:00:00.000Z`),
@@ -109,6 +129,27 @@ export async function persistImportRowWithDedupeClaim(prisma: PrismaClient, inpu
     });
     return Object.freeze({ id: conflict.id, state: "CONFLICT" as const });
   });
+}
+
+function existingImportRowResult(
+  existing: { readonly id: string; readonly importBatchId: string; readonly accountId: string | null; readonly provider: "MANUAL"; readonly state: "PARSED" | "PENDING_RECONCILIATION" | "CONFLICT" | "USER_LOCKED" | "IMPORTED" | "SKIPPED"; readonly dedupeKey: string; readonly dedupeClaimKey: string | null; readonly idempotencyKey: string; readonly fingerprint: string; readonly amount: { toFixed(decimalPlaces: number): string }; readonly effectiveDate: Date; readonly raw: unknown; readonly importBatch: { readonly userId: string } }, row: z.output<typeof importRowClaimInput>, provider: "MANUAL"): { readonly id: string; readonly state: "PARSED" | "CONFLICT" | "PENDING_RECONCILIATION" | "IMPORTED" } {
+  if (existing.importBatch.userId !== row.userId || existing.importBatchId !== row.importBatchId || existing.accountId !== row.accountId) throw new RangeError("Import row ID is outside the authenticated owner scope");
+  const matches = existing.provider === provider
+    && existing.dedupeKey === row.dedupeKey
+    && (existing.dedupeClaimKey === null || existing.dedupeClaimKey === row.dedupeKey)
+    && existing.idempotencyKey === row.idempotencyKey
+    && existing.fingerprint === row.fingerprint
+    && existing.amount.toFixed(2) === row.amount
+    && existing.effectiveDate.toISOString().slice(0, 10) === row.effectiveDate
+    && stableRaw(existing.raw) === stableRaw(row.raw);
+  if (!matches) throw new RangeError("Import row idempotent retry payload mismatch");
+  if (existing.state === "USER_LOCKED" || existing.state === "SKIPPED") throw new RangeError("Import row retry is not importable");
+  return Object.freeze({ id: existing.id, state: existing.state });
+}
+
+function stableRaw(raw: unknown): string {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return JSON.stringify(raw);
+  return JSON.stringify(Object.entries(raw).sort(([left], [right]) => left.localeCompare(right)));
 }
 
 export function createImportCommitCommand(input: unknown) {

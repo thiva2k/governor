@@ -571,7 +571,7 @@ model ImportBatch {
 model ImportRow {
   id                    String                  @id @default(uuid()) @db.Uuid
   importBatchId         String                  @db.Uuid
-  accountId             String                  @db.Uuid
+  accountId             String?                 @db.Uuid
   provider              SyncProvider            @default(MANUAL)
   state                 ImportRowState          @default(PARSED)
   version               Int                     @default(0)
@@ -580,6 +580,7 @@ model ImportRow {
   primaryKey            String?
   dedupeKey             String
   dedupeClaimKey        String?
+  idempotencyKey        String
   providerTransactionId String?
   fingerprint           String
   merchant              String?
@@ -592,7 +593,7 @@ model ImportRow {
   reconciledAt          DateTime?               @db.Timestamptz(3)
   createdAt             DateTime                @default(now()) @db.Timestamptz(3)
   importBatch           ImportBatch             @relation(fields: [importBatchId], references: [id], onDelete: Cascade)
-  account               FinancialAccount        @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  account               FinancialAccount?       @relation(fields: [accountId], references: [id], onDelete: Restrict)
 
   @@unique([importBatchId, dedupeClaimKey])
   @@unique([provider, accountId, dedupeClaimKey])
