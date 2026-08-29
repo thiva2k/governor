@@ -56,3 +56,19 @@ Correction verification:
 - Full unit suite — **30 files, 175 tests passed**.
 - `pnpm typecheck` — passed with no diagnostics.
 - `pnpm exec next build --webpack` — passed: compiled, TypeScript completed, static pages generated, and build traces collected.
+
+## Sync-boundary hardening correction
+
+- RED correction: `ca638d8b7bf027328d09083468a0156960f1fb55` — `test(task14): harden bank sync boundaries`.
+- GREEN correction: `25fe68023e4d6f15955c77556a5b4eecefc793ca` — `fix(task14): harden sync data validation`.
+
+The fallback SHA-256 canonical tuple now includes the provider as a length-prefixed field, so an otherwise identical `MANUAL` row and `HNB` row cannot share a fallback identity. Timestamps now require the canonical millisecond UTC `Z` serialization, rejecting offset-bearing inputs before chronological ordering. Metadata accepts only plain objects with `Object.prototype` or a null prototype, rebuilds accepted objects onto a frozen null-prototype output, rejects class instances and `Date`, blocks `__proto__`/`constructor`/`prototype`, and extends secret-like key rejection to API/private and analogous key material.
+
+Correction verification:
+
+- Focused bank suite — **3 files, 12 tests passed**.
+- Full unit suite — **30 files, 177 tests passed**.
+- `pnpm typecheck` — passed with no diagnostics.
+- `pnpm lint` — passed with 0 errors and 37 generated-Prisma unused-disable warnings.
+- `pnpm exec prisma validate` — passed.
+- `pnpm exec next build --webpack` — passed fully.
