@@ -17,12 +17,15 @@ const money = z.string().regex(/^(?:0|[1-9]\d*)\.\d{2}$/);
 const idempotencyKey = z.string().trim().min(1).max(200).regex(/^[A-Za-z0-9:_-]+$/);
 const version = z.coerce.number().int().nonnegative();
 
-const budgetSchema = z.object({ budgetId: id, limitAmount: money, idempotencyKey }).strict();
+const budgetSchema = z.object({ budgetId: id, limitAmount: money, expectedVersion: version, idempotencyKey }).strict();
 const impulseCreateSchema = z.object({ item: z.string().trim().min(1).max(200), amount: money, reason: z.string().trim().min(1).max(1000), categoryId: id, cooldownChoice: z.enum(["WAIT", "DECIDE_NOW"]), idempotencyKey }).strict();
 const impulseDecisionSchema = z.object({ impulseId: id, expectedState: z.enum(["DECISION"]), expectedVersion: version, action: z.enum(["buy", "skip", "extend_wait"]), idempotencyKey }).strict();
 const milestoneSchema = z.object({ goalId: id, milestoneId: id, expectedGoalVersion: version, expectedMilestoneVersion: version, idempotencyKey }).strict();
 const paydayProposalSchema = z.object({ incomeAmount: money, paydayDate: z.iso.date(), endDate: z.iso.date(), idempotencyKey }).strict().refine((value) => value.endDate >= value.paydayDate, { message: "payday range is invalid" });
-const paydayConfirmationSchema = z.object({ cycleId: id, expectedVersion: version, allocationName: z.string().trim().min(1).max(120), allocationAmount: money, isReserved: z.enum(["true", "false"]), idempotencyKey }).strict();
+const paydayConfirmationSchema = z.object({ cycleId: id, expectedVersion: version, idempotencyKey }).strict();
+const paydayAllocationEditorSchema = z.object({ cycleId: id, expectedVersion: version, allocationCount: z.coerce.number().int().min(1).max(20), idempotencyKey }).strict();
+const paydayAllocationSchema = z.object({ name: z.string().trim().min(1).max(120), amount: money, isReserved: z.enum(["true", "false"]) }).strict();
+const paydayAdvanceSchema = z.object({ cycleId: id, expectedVersion: version, event: z.enum(["allocation_posted", "allocation_effective"]), idempotencyKey }).strict();
 const recurringExpenseSchema = z.object({ recurringExpenseId: z.union([id, z.literal("")]).optional(), name: z.string().trim().min(1).max(160), amount: money, priority: z.enum(["ESSENTIAL", "IMPORTANT", "OPTIONAL"]), dueDay: z.coerce.number().int().min(1).max(31), dueDate: z.iso.date(), categoryId: z.union([id, z.literal("")]).optional(), isEnabled: z.enum(["true", "false"]), isOneOff: z.enum(["true", "false"]), idempotencyKey }).strict();
 const recurringOccurrenceSchema = z.object({ occurrenceId: id, expectedVersion: version, event: z.enum(["generate", "mark_due", "open", "record_partial", "record_paid", "mark_overdue", "skip", "cancel"]), paymentAmount: z.union([money, z.literal("")]).optional(), idempotencyKey }).strict().superRefine((value, context) => {
   const needsAmount = value.event === "record_partial" || value.event === "record_paid";
@@ -53,6 +56,25 @@ function parse<T>(schema: z.ZodType<T>, formData: FormData): T {
   const value = schema.safeParse(Object.fromEntries(formData));
   if (!value.success) throw new PolicyError(createPolicyFailure(422, "INVALID_INPUT", "invalid workflow input"));
   return value.data;
+}
+
+function parsePaydayAllocationEditor(formData: FormData): { readonly cycleId: string; readonly expectedVersion: number; readonly idempotencyKey: string; readonly allocations: readonly { readonly name: string; readonly amount: string; readonly isReserved: boolean }[] } {
+  const base = paydayAllocationEditorSchema.safeParse({ cycleId: formData.get("cycleId"), expectedVersion: formData.get("expectedVersion"), allocationCount: formData.get("allocationCount"), idempotencyKey: formData.get("idempotencyKey") });
+  if (!base.success) throw new PolicyError(createPolicyFailure(422, "INVALID_INPUT", "invalid workflow input"));
+  const expectedKeys = new Set(["cycleId", "expectedVersion", "allocationCount", "idempotencyKey"]);
+  const allocations = Array.from({ length: base.data.allocationCount }, (_, index) => {
+    const nameKey = `allocationName:${index}`;
+    const amountKey = `allocationAmount:${index}`;
+    const reservedKey = `allocationReserved:${index}`;
+    expectedKeys.add(nameKey);
+    expectedKeys.add(amountKey);
+    expectedKeys.add(reservedKey);
+    const value = paydayAllocationSchema.safeParse({ name: formData.get(nameKey), amount: formData.get(amountKey), isReserved: formData.getAll(reservedKey).at(-1) });
+    if (!value.success) throw new PolicyError(createPolicyFailure(422, "INVALID_INPUT", "invalid workflow input"));
+    return Object.freeze({ name: value.data.name, amount: value.data.amount, isReserved: value.data.isReserved === "true" });
+  });
+  for (const key of formData.keys()) if (!key.startsWith("$ACTION_") && !expectedKeys.has(key)) throw new PolicyError(createPolicyFailure(422, "INVALID_INPUT", "invalid workflow input"));
+  return Object.freeze({ cycleId: base.data.cycleId, expectedVersion: base.data.expectedVersion, idempotencyKey: base.data.idempotencyKey, allocations });
 }
 
 function mutationError(error: unknown): never {
@@ -134,7 +156,25 @@ export async function confirmPaydayAllocationsAction(formData: FormData, deps: W
   const input = parse(paydayConfirmationSchema, formData);
   const apply = service(deps).confirmPaydayAllocations;
   if (apply === undefined) throw new Error("payday workflow adapter is unavailable");
-  await execute(() => apply({ userId: ownerId, cycleId: input.cycleId, expectedVersion: input.expectedVersion, idempotencyKey: input.idempotencyKey, allocations: [{ id: randomUUID(), name: input.allocationName, amount: input.allocationAmount, isReserved: input.isReserved === "true" }] }));
+  await execute(() => apply({ userId: ownerId, cycleId: input.cycleId, expectedVersion: input.expectedVersion, idempotencyKey: input.idempotencyKey }));
+  revalidate(deps, "/payday", "/dashboard");
+}
+
+export async function editPaydayAllocationsAction(formData: FormData, deps: WorkflowActionDeps = {}): Promise<void> {
+  const ownerId = await ownerFrom(deps);
+  const input = parsePaydayAllocationEditor(formData);
+  const apply = service(deps).editPaydayAllocations;
+  if (apply === undefined) throw new Error("payday workflow adapter is unavailable");
+  await execute(() => apply({ userId: ownerId, cycleId: input.cycleId, expectedVersion: input.expectedVersion, idempotencyKey: input.idempotencyKey, allocations: input.allocations.map((allocation) => ({ id: randomUUID(), ...allocation })) }));
+  revalidate(deps, "/payday", "/dashboard");
+}
+
+export async function advancePaydayCycleAction(formData: FormData, deps: WorkflowActionDeps = {}): Promise<void> {
+  const ownerId = await ownerFrom(deps);
+  const input = parse(paydayAdvanceSchema, formData);
+  const apply = service(deps).advancePaydayCycle;
+  if (apply === undefined) throw new Error("payday workflow adapter is unavailable");
+  await execute(() => apply({ userId: ownerId, ...input }));
   revalidate(deps, "/payday", "/dashboard");
 }
 

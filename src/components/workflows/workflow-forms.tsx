@@ -14,9 +14,9 @@ function IdempotencyKey({ value }: { readonly value: string }) {
   return <label className="sr-only">Idempotency key<input name="idempotencyKey" value={value} readOnly /></label>;
 }
 
-export function BudgetLimitForm({ action, budgetId, currentLimit }: { readonly action: FormAction; readonly budgetId: string; readonly currentLimit: string }) {
+export function BudgetLimitForm({ action, budgetId, currentLimit, version }: { readonly action: FormAction; readonly budgetId: string; readonly currentLimit: string; readonly version: number }) {
   const key = useIdempotencyKey("budget-limit");
-  return <form action={action} className="compact-form"><input name="budgetId" type="hidden" value={budgetId} /><IdempotencyKey value={key} /><label>Monthly limit<input aria-label="Monthly limit" name="limitAmount" inputMode="decimal" defaultValue={currentLimit} required pattern="(?:0|[1-9][0-9]*)\\.[0-9]{2}" /></label><button type="submit">Save budget limit</button></form>;
+  return <form action={action} className="compact-form"><input name="budgetId" type="hidden" value={budgetId} /><input name="expectedVersion" type="hidden" value={version} /><IdempotencyKey value={key} /><label>Monthly limit<input aria-label="Monthly limit" name="limitAmount" inputMode="decimal" defaultValue={currentLimit} required pattern="(?:0|[1-9][0-9]*)\\.[0-9]{2}" /></label><button type="submit">Save budget limit</button></form>;
 }
 
 export function ImpulseCooldownForm({ action, categories }: { readonly action: FormAction; readonly categories: readonly CategoryOption[] }) {
@@ -39,9 +39,21 @@ export function PaydayProposalForm({ action }: { readonly action: FormAction }) 
   return <form action={action} className="compact-form"><IdempotencyKey value={key} /><label>Salary received<input name="incomeAmount" inputMode="decimal" required pattern="(?:0|[1-9][0-9]*)\\.[0-9]{2}" /></label><label>Payday date<input name="paydayDate" type="date" required /></label><label>Period end<input name="endDate" type="date" required /></label><button type="submit">Propose salary plan</button><p className="quiet-copy">This records a proposal only. It never initiates a bank payment or transfer.</p></form>;
 }
 
+export function PaydayAllocationEditorForm({ action, cycleId, version, allocations }: { readonly action: FormAction; readonly cycleId: string; readonly version: number; readonly allocations: readonly { readonly name: string; readonly amount: string; readonly isReserved: boolean }[] }) {
+  const key = useIdempotencyKey("payday-edit");
+  const [rows, setRows] = useState(() => allocations.length === 0 ? [{ name: "", amount: "", isReserved: false }] : allocations.map((allocation) => ({ ...allocation })));
+  return <form action={action} className="compact-form"><input name="cycleId" type="hidden" value={cycleId} /><input name="expectedVersion" type="hidden" value={version} /><input name="allocationCount" type="hidden" value={rows.length} /><IdempotencyKey value={key} />{rows.map((row, index) => <fieldset key={index}><legend>Allocation {index + 1}</legend><label>Allocation name {index + 1}<input name={`allocationName:${index}`} defaultValue={row.name} required maxLength={120} /></label><label>Allocation amount {index + 1}<input name={`allocationAmount:${index}`} defaultValue={row.amount} inputMode="decimal" required pattern="(?:0|[1-9][0-9]*)\\.[0-9]{2}" /></label><input name={`allocationReserved:${index}`} type="hidden" value="false" /><label><input name={`allocationReserved:${index}`} type="checkbox" value="true" defaultChecked={row.isReserved} /> Reserve this allocation</label>{rows.length > 1 ? <button type="button" onClick={() => setRows((current) => current.filter((_, rowIndex) => rowIndex !== index))}>Remove allocation {index + 1}</button> : null}</fieldset>)}<button type="button" onClick={() => setRows((current) => [...current, { name: "", amount: "", isReserved: false }])}>Add allocation</button><button type="submit">Save allocation draft</button><p className="quiet-copy">This saves an editable Governor proposal only. It never initiates a bank payment or transfer.</p></form>;
+}
+
 export function PaydayConfirmationForm({ action, cycleId, version }: { readonly action: FormAction; readonly cycleId: string; readonly version: number }) {
   const key = useIdempotencyKey("payday-confirm");
-  return <form action={action} className="compact-form"><input name="cycleId" type="hidden" value={cycleId} /><input name="expectedVersion" type="hidden" value={version} /><IdempotencyKey value={key} /><label>Allocation name<input name="allocationName" required maxLength={120} /></label><label>Allocation amount<input name="allocationAmount" inputMode="decimal" required pattern="(?:0|[1-9][0-9]*)\\.[0-9]{2}" /></label><input name="isReserved" type="hidden" value="false" /><label><input name="isReserved" type="checkbox" value="true" /> Reserve this allocation</label><button type="submit">Confirm allocation proposal</button><p className="quiet-copy">Confirmation reserves this plan in Governor; it never creates a bank payment or transfer.</p></form>;
+  return <form action={action} className="compact-form"><input name="cycleId" type="hidden" value={cycleId} /><input name="expectedVersion" type="hidden" value={version} /><IdempotencyKey value={key} /><button type="submit">Confirm allocation proposal</button><p className="quiet-copy">Confirmation reserves this plan in Governor; it never creates a bank payment or transfer.</p></form>;
+}
+
+export function PaydayAdvanceForm({ action, cycleId, version, event }: { readonly action: FormAction; readonly cycleId: string; readonly version: number; readonly event: "allocation_posted" | "allocation_effective" }) {
+  const key = useIdempotencyKey(`payday-${event}`);
+  const label = event === "allocation_posted" ? "Record allocation posted" : "Mark allocation effective";
+  return <form action={action} className="inline-form"><input name="cycleId" type="hidden" value={cycleId} /><input name="expectedVersion" type="hidden" value={version} /><input name="event" type="hidden" value={event} /><IdempotencyKey value={key} /><button type="submit">{label}</button><p className="quiet-copy">This records a Governor workflow transition only; it never initiates a bank payment or transfer.</p></form>;
 }
 
 export function RecurringExpenseForm({ action, categories, expense }: { readonly action: FormAction; readonly categories: readonly CategoryOption[]; readonly expense?: { readonly id: string; readonly categoryId: string | null; readonly name: string; readonly amount: string; readonly priority: "ESSENTIAL" | "IMPORTANT" | "OPTIONAL"; readonly dueDay: number; readonly isEnabled: boolean; readonly isOneOff: boolean } }) {

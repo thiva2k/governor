@@ -1,6 +1,7 @@
 import "server-only";
 
 import { MoneyValue } from "../domain/money";
+import { LocalDate } from "../domain/time";
 import { getPrisma } from "../prisma";
 
 function dateOnly(value: Date): string {
@@ -40,7 +41,7 @@ export async function getBudgetPageData(userId: string, now = new Date()) {
     rows.push(posting.amount.toFixed(2));
     totals.set(posting.category.name, rows);
   }
-  return Object.freeze(budgets.map((budget) => Object.freeze({ id: budget.id, name: budget.category.name, limitAmount: budget.limitAmount.toFixed(2), spentAmount: sum(totals.get(budget.category.name) ?? []), priority: budget.category.name === "Food Delivery" })));
+  return Object.freeze(budgets.map((budget) => Object.freeze({ id: budget.id, name: budget.category.name, limitAmount: budget.limitAmount.toFixed(2), version: budget.version, spentAmount: sum(totals.get(budget.category.name) ?? []), priority: budget.category.name === "Food Delivery" })));
 }
 
 export async function getGoalPageData(userId: string) {
@@ -49,12 +50,31 @@ export async function getGoalPageData(userId: string) {
 }
 
 export async function getRecurringPageData(userId: string, now = new Date()) {
-  const rows = await getPrisma().recurringExpense.findMany({ where: { userId }, include: { occurrences: { where: { dueDate: { gte: now } }, orderBy: { dueDate: "asc" }, take: 2 } }, orderBy: { dueDay: "asc" } });
-  const relevant = rows.flatMap((row) => row.occurrences.map((occurrence) => ({ amount: occurrence.amountDue.minus(occurrence.amountPaid).toFixed(2), dueDate: occurrence.dueDate, state: occurrence.state })));
+  const today = localDateInZone(now, "Asia/Colombo");
+  const todayDate = localDateAsDate(today);
+  const sevenDays = addLocalDays(todayDate, 7);
+  const thirtyDays = addLocalDays(todayDate, 30);
+  const terminalStates = new Set(["PAID", "SKIPPED", "CANCELLED"]);
+  const olderActionableStates: ("GENERATED" | "DUE" | "OPEN" | "PARTIAL" | "OVERDUE")[] = ["GENERATED", "DUE", "OPEN", "PARTIAL", "OVERDUE"];
+  const rows = await getPrisma().recurringExpense.findMany({
+    where: { userId },
+    include: {
+      occurrences: {
+        where: { OR: [{ dueDate: { gte: todayDate } }, { state: { in: olderActionableStates } }] },
+        orderBy: { dueDate: "asc" },
+      },
+    },
+    orderBy: { dueDay: "asc" },
+  });
+  const visible = rows.map((row) => ({
+    ...row,
+    occurrences: row.occurrences.filter((occurrence) => !terminalStates.has(occurrence.state) && (occurrence.dueDate >= todayDate || olderActionableStates.includes(occurrence.state as (typeof olderActionableStates)[number]))).sort((left, right) => left.dueDate.getTime() - right.dueDate.getTime()),
+  }));
+  const relevant = visible.flatMap((row) => row.occurrences.map((occurrence) => ({ amount: occurrence.amountDue.minus(occurrence.amountPaid).toFixed(2), dueDate: occurrence.dueDate })));
   return Object.freeze({
-    recurring: Object.freeze(rows.map((row) => Object.freeze({ id: row.id, categoryId: row.categoryId, name: row.name, amount: row.amount.toFixed(2), priority: row.priority, dueDay: row.dueDay, isEnabled: row.isEnabled, isOneOff: row.isOneOff, occurrences: Object.freeze(row.occurrences.map((occurrence) => Object.freeze({ id: occurrence.id, dueDate: dateOnly(occurrence.dueDate), amountDue: occurrence.amountDue.toFixed(2), amountPaid: occurrence.amountPaid.toFixed(2), state: occurrence.state, version: occurrence.version }))) }))),
-    next7Days: sum(relevant.filter((item) => item.dueDate.getTime() <= now.getTime() + 7 * 86_400_000 && !["PAID", "SKIPPED", "CANCELLED"].includes(item.state)).map((item) => item.amount)),
-    next30Days: sum(relevant.filter((item) => item.dueDate.getTime() <= now.getTime() + 30 * 86_400_000 && !["PAID", "SKIPPED", "CANCELLED"].includes(item.state)).map((item) => item.amount)),
+    recurring: Object.freeze(visible.map((row) => Object.freeze({ id: row.id, categoryId: row.categoryId, name: row.name, amount: row.amount.toFixed(2), priority: row.priority, dueDay: row.dueDay, isEnabled: row.isEnabled, isOneOff: row.isOneOff, occurrences: Object.freeze(row.occurrences.map((occurrence) => Object.freeze({ id: occurrence.id, dueDate: dateOnly(occurrence.dueDate), amountDue: occurrence.amountDue.toFixed(2), amountPaid: occurrence.amountPaid.toFixed(2), state: occurrence.state, version: occurrence.version }))) }))),
+    next7Days: sum(relevant.filter((item) => item.dueDate >= todayDate && item.dueDate <= sevenDays).map((item) => item.amount)),
+    next30Days: sum(relevant.filter((item) => item.dueDate >= todayDate && item.dueDate <= thirtyDays).map((item) => item.amount)),
   });
 }
 
@@ -89,4 +109,14 @@ export async function getActiveCategories(userId: string) {
 function localDateInZone(value: Date, zone: string): string {
   const parts = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(value).filter((part) => part.type !== "literal").map((part) => [part.type, part.value]));
   return `${parts.year}-${parts.month}-${parts.day}`;
+}
+
+function localDateAsDate(value: string): Date {
+  return new Date(`${LocalDate.parse(value).toString()}T00:00:00.000Z`);
+}
+
+function addLocalDays(value: Date, days: number): Date {
+  const result = new Date(value);
+  result.setUTCDate(result.getUTCDate() + days);
+  return result;
 }

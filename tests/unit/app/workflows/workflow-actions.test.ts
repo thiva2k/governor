@@ -131,4 +131,37 @@ describe("Task 16 financial workflow actions", () => {
     expect(tx.budget.updateMany).not.toHaveBeenCalled();
     expect(tx.auditLog.create).not.toHaveBeenCalled();
   });
+
+  it("uses an owner/id/version compare-and-set and increments the version with its audit and outbox", async () => {
+    const tx = {
+      outboxEvent: { findUnique: vi.fn().mockResolvedValue(null), create: vi.fn().mockResolvedValue({}) },
+      budget: { updateMany: vi.fn().mockResolvedValue({ count: 1 }), findFirst: vi.fn() },
+      auditLog: { create: vi.fn().mockResolvedValue({}) },
+    };
+    const service = createWorkflowMutationService({ $transaction: async (callback: (value: typeof tx) => unknown) => callback(tx) } as never);
+
+    await expect(service.updateBudgetLimit({ userId: owner, budgetId: ids.budget, limitAmount: "2500.00", expectedVersion: 7, idempotencyKey: "budget-limit-cas" })).resolves.toBe("APPLIED");
+
+    expect(tx.budget.updateMany).toHaveBeenCalledWith({ where: { id: ids.budget, userId: owner, isArchived: false, version: 7 }, data: { limitAmount: "2500.00", version: { increment: 1 } } });
+    expect(tx.auditLog.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ userId: owner, entityId: ids.budget, data: { limitAmount: "2500.00", expectedVersion: 7, nextVersion: 8 } }) }));
+    expect(tx.outboxEvent.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ idempotencyKey: "budget-limit-cas", payload: { limitAmount: "2500.00", expectedVersion: 7, nextVersion: 8 } }) }));
+  });
+
+  it("persists a proposed payday allocation edit through a versioned, audited, idempotent transition", async () => {
+    const decimal = (value: string) => ({ toFixed: () => value });
+    const tx = {
+      outboxEvent: { findUnique: vi.fn().mockResolvedValue(null), create: vi.fn().mockResolvedValue({}) },
+      paydayCycle: { findFirst: vi.fn().mockResolvedValue({ id: ids.cycle, userId: owner, state: "PROPOSED", incomeAmount: decimal("80000.00"), paydayDate: new Date("2026-08-29T00:00:00.000Z"), startDate: new Date("2026-08-29T00:00:00.000Z"), endDate: new Date("2026-09-28T00:00:00.000Z"), version: 4, allocations: [] }), updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+      paydayAllocation: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }), createMany: vi.fn().mockResolvedValue({ count: 2 }) },
+      auditLog: { create: vi.fn().mockResolvedValue({}) },
+    };
+    const service = createWorkflowMutationService({ $transaction: async (callback: (value: typeof tx) => unknown) => callback(tx) } as never);
+
+    await expect(service.editPaydayAllocations({ userId: owner, cycleId: ids.cycle, expectedVersion: 4, idempotencyKey: "payday-edit-cas", allocations: [{ id: ids.impulse, name: "Rent", amount: "30000.00", isReserved: true }, { id: ids.category, name: "Food", amount: "10000.00", isReserved: false }] })).resolves.toBe("APPLIED");
+
+    expect(tx.paydayCycle.updateMany).toHaveBeenCalledWith({ where: { id: ids.cycle, userId: owner, state: "PROPOSED", version: 4 }, data: { state: "PROPOSED", version: 5 } });
+    expect(tx.paydayAllocation.createMany).toHaveBeenCalledWith({ data: expect.arrayContaining([expect.objectContaining({ paydayCycleId: ids.cycle, name: "Rent", isReserved: true }), expect.objectContaining({ paydayCycleId: ids.cycle, name: "Food", isReserved: false })]) });
+    expect(tx.auditLog.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ action: "payday.allocation_edited" }) }));
+    expect(tx.outboxEvent.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ type: "payday.allocation_edited", idempotencyKey: "payday-edit-cas" }) }));
+  });
 });

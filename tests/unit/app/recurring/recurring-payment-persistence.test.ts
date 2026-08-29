@@ -69,7 +69,7 @@ describe("recurring payment persistence", () => {
       where: expect.objectContaining({ id: ids.occurrence, version: 4 }),
       data: expect.objectContaining({ state: expectedState, version: 5 }),
     }));
-    expect(tx.financialAccount.findMany).toHaveBeenCalledWith({ where: { userId: ids.owner, id: { in: [ids.spending, ids.clearing] } }, select: { id: true, userId: true, isSpendingAccount: true, accountType: true } });
+    expect(tx.financialAccount.findMany).toHaveBeenCalledWith({ where: { userId: ids.owner }, select: { id: true, userId: true, isSpendingAccount: true, accountType: true } });
     expect(tx.category.findFirst).toHaveBeenCalledWith({ where: { id: ids.category, userId: ids.owner, isArchived: false }, select: { id: true } });
     expect(tx.transaction.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ userId: ids.owner, kind: "EXPENSE", state: "POSTED", amount: paymentAmount, source: "SYSTEM" }) }));
     expect(tx.transactionPosting.createMany).toHaveBeenCalledWith({ data: expect.arrayContaining([

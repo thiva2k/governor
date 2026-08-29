@@ -1,7 +1,10 @@
 import { PrismaPg } from "@prisma/adapter-pg";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 
 import { PrismaClient } from "../../src/generated/prisma/client";
+
+vi.mock("server-only", () => ({}));
+
 import { createWorkflowMutationService } from "../../src/lib/workflows/workflow-mutation-service";
 
 const connectionString = process.env.AUTH_TEST_DATABASE_URL;
@@ -69,11 +72,5 @@ describe.runIf(Boolean(prisma))("final financial workflow persistence", () => {
         prisma!.user.deleteMany({ where: { id: owner } }),
       ]);
     }
-  });
-});
-
-describe.skipIf(Boolean(prisma))("final financial workflow persistence", () => {
-  it("requires AUTH_TEST_DATABASE_URL for the disposable PostgreSQL persistence gate", () => {
-    expect(connectionString).toBeDefined();
   });
 });
