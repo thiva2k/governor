@@ -42,3 +42,17 @@ The tests cover the read-only interface absence of payment/credential/request me
 - ManualProvider deliberately accepts only already-trusted in-memory snapshots. Persistence of the disconnect descriptor and user-reviewed import writes remain separate Task 5/11 responsibilities.
 - Future bank integrations require an official OAuth/API agreement and a dedicated encrypted server-side token store. Banking passwords, PINs, OTPs, card PINs, screen scraping, arbitrary provider requests, and payment initiation remain out of scope.
 - A disposable PostgreSQL URL and a build environment that permits Next.js worker execution are required to close the two blocked repository gates.
+
+## Strict TypeScript correction
+
+- RED correction: `556669c21b5eff4d168971e8c5afb20abc4db9fa` — `test(task14): cover strict provider account typing`.
+- GREEN correction: `0858b29f86405f8b4e2f48d11a37f2ec9c9c1855` — `fix(task14): narrow manual account flags`.
+
+The prior immutability assertion incorrectly cast a `readonly BankAccount[]` to a mutable array. It now proves immutability with `Object.defineProperty`, without a mutability cast. The RED suite additionally proves that a non-boolean account flag is rejected. The green change replaces the array callback predicate with explicit per-flag `typeof ... !== "boolean"` guards, allowing strict TypeScript to narrow each returned DTO field to `boolean`.
+
+Correction verification:
+
+- Focused Task 14 bank suite — **3 files, 10 tests passed**.
+- Full unit suite — **30 files, 175 tests passed**.
+- `pnpm typecheck` — passed with no diagnostics.
+- `pnpm exec next build --webpack` — passed: compiled, TypeScript completed, static pages generated, and build traces collected.
