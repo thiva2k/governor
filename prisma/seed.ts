@@ -55,6 +55,7 @@ async function main() {
       create: {
         id: ids.settings, userId: ids.user, monthlyIncome: "80000.00",
         cooldownRules: DEFAULT_IMPULSE_COOLDOWN_RULES,
+        notificationPreferences: { dailySummary: true, weeklyReview: true, budgetInterventions: true },
       },
     });
     for (const account of [
