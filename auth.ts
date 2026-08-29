@@ -18,6 +18,7 @@ export const { handlers, auth } = NextAuth({
   session: { strategy: "database" },
   providers: [
     GitHub({
+      issuer: "https://github.com/login/oauth",
       authorization: { params: { scope: "read:user" } },
       allowDangerousEmailAccountLinking: false,
     }),

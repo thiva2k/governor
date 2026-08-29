@@ -43,6 +43,26 @@ describe("allowed GitHub identity configuration", () => {
 });
 
 describe("Auth.js App Router route", () => {
+  it("configures GitHub OAuth with GitHub's issuer", async () => {
+    vi.resetModules();
+
+    let providers: Array<Record<string, unknown>> | undefined;
+    vi.doMock("next-auth", () => ({
+      default: (config: { providers?: Array<Record<string, unknown>> }) => {
+        providers = config.providers;
+        return { handlers: { GET: vi.fn(), POST: vi.fn() }, auth: vi.fn() };
+      },
+    }));
+    vi.doMock("next-auth/providers/github", () => ({
+      default: (options: Record<string, unknown>) => ({ id: "github", ...options }),
+    }));
+
+    await import("../../../auth");
+
+    const githubProvider = providers?.find((provider) => provider.id === "github");
+    expect(githubProvider?.issuer).toBe("https://github.com/login/oauth");
+  });
+
   it("exports the canonical Auth.js GET and POST handlers", async () => {
     const GET = vi.fn();
     const POST = vi.fn();
