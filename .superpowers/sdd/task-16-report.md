@@ -53,7 +53,7 @@ All financial route pages declare `dynamic = "force-dynamic"` and use centralize
 | `pnpm exec prisma migrate diff --from-empty --to-schema prisma/schema.prisma --script` | Pass. Prisma 7 removed the plan&apos;s older `--to-schema-datamodel` spelling. |
 | `pnpm exec prisma migrate status` | Environment-blocked: no `DATABASE_URL`/Prisma datasource URL is configured. |
 | `pnpm exec next build --webpack` | Pass: compiled, typechecked, generated static pages, and collected traces. |
-| `pnpm build` | Not verified in the reviewer sandbox: Turbopack hit its local IPC restriction while evaluating CSS (`Operation not permitted` binding a local port). The controller must run this exact gate in a suitable environment; the reviewer separately verified `pnpm exec next build --webpack`. |
+| `pnpm build` | Reviewer-sandbox evidence only: Turbopack hit its local IPC restriction while evaluating CSS (`Operation not permitted` binding a local port). A follow-up `pnpm exec next build --webpack` also stopped before compilation because Next could not parse TypeScript's `--showConfig` output. Neither result is controller-gate evidence; the controller must run the exact build gates in a suitable environment. |
 | `pnpm test:integration` | Environment-blocked: `AUTH_TEST_DATABASE_URL` is not configured for a disposable PostgreSQL database. |
 | `pnpm test:e2e tests/e2e/features/task-flows.spec.ts` | Browser contract retained but not green: installed Chromium lacks Playwright's required `chromium_headless_shell`; Auth.js test env also lacks `AUTH_SECRET`. No download attempted. |
 
