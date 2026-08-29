@@ -89,6 +89,10 @@ describe("read-only bank synchronization contract", () => {
       ...base,
       metadata: { valid: true, paid: "yes", sourceId: "manual-import" },
     }]).rows[0]?.metadata).toEqual({ valid: true, paid: "yes", sourceId: "manual-import" });
+    expect(synchronizeReadOnlyTransactions([{
+      ...base,
+      metadata: { note: "paid for a valid sourceId", merchantText: "tokenized rewards" },
+    }]).rows[0]?.metadata).toEqual({ note: "paid for a valid sourceId", merchantText: "tokenized rewards" });
     for (const metadata of [
       new Date(),
       new MetadataRecord(),
@@ -103,6 +107,15 @@ describe("read-only bank synchronization contract", () => {
       { pin: "do-not-echo" },
       { otp: "do-not-echo" },
       { cardPin: "do-not-echo" },
+    ]) {
+      expect(() => synchronizeReadOnlyTransactions([{ ...base, metadata }])).toThrow("metadata");
+    }
+    for (const metadata of [
+      { note: "token: abc" },
+      { note: "secret=abc" },
+      { note: "passcode: abc" },
+      { note: "authorization: Bearer abc" },
+      { note: "Bearer abc" },
     ]) {
       expect(() => synchronizeReadOnlyTransactions([{ ...base, metadata }])).toThrow("metadata");
     }
