@@ -55,7 +55,7 @@ Correction verification:
 - Focused Task 14 bank suite — **3 files, 10 tests passed**.
 - Full unit suite — **30 files, 175 tests passed**.
 - `pnpm typecheck` — passed with no diagnostics.
-- `pnpm exec next build --webpack` — passed: compiled, TypeScript completed, static pages generated, and build traces collected.
+- Webpack build remains a controller production-environment gate. The controller sandbox reports the known repository/toolchain `Could not parse output from TypeScript's --showConfig` failure; no agent-local build output is claimed as a fresh successful gate without a confirmed zero exit status.
 
 ## Sync-boundary hardening correction
 
@@ -71,4 +71,20 @@ Correction verification:
 - `pnpm typecheck` — passed with no diagnostics.
 - `pnpm lint` — passed with 0 errors and 37 generated-Prisma unused-disable warnings.
 - `pnpm exec prisma validate` — passed.
-- `pnpm exec next build --webpack` — passed fully.
+- Webpack build remains required in the controller production environment; see the known `--showConfig` toolchain failure above.
+
+## Metadata-key boundary correction
+
+- RED correction: `7a7555319f2705a1f9d4b092b2cfd0f3f14da2a5` — `test(task14): distinguish safe metadata keys`.
+- GREEN correction: `4ccc6f763672e481576af765ddbaae48150875f6` — `fix(task14): narrow metadata secret keys`.
+
+The prior secret matcher was unanchored and allowed an optional credential suffix, incorrectly rejecting ordinary field names such as `valid`, `paid`, and `sourceId`. Credential detection now uses an anchored exact-key boundary: `apiKey`, `privateKey`, `accessToken`, `authToken`, password/passcode, PIN/card PIN, OTP, and related token/secret fields remain prohibited while ordinary metadata keys are accepted. Secret-like values continue to be rejected only when they carry an explicit credential label or Bearer form.
+
+Correction verification:
+
+- Focused bank suite — **3 files, 12 tests passed**.
+- Full unit suite — **30 files, 177 tests passed**.
+- `pnpm typecheck` — passed with no diagnostics.
+- `pnpm lint` — passed with 0 errors and 37 generated-Prisma unused-disable warnings.
+- `pnpm exec prisma validate` — passed.
+- Controller production webpack build remains required and has the known TypeScript `--showConfig` environment/toolchain failure.
