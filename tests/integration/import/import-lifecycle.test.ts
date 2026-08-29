@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { PrismaPg } from "@prisma/adapter-pg";
 
 import { createImportPreview, createImportCommitCommand } from "../../../src/lib/app/import/import-service";
 import { createImportMapping } from "../../../src/lib/app/import/import-mapper";
+import { PrismaClient } from "../../../src/generated/prisma/client";
 
 const ids = {
   owner: "11111111-1111-4111-8111-111111111111",
@@ -56,5 +58,41 @@ describe("import service integration contract", () => {
     expect(command.transactions.every((transaction) => transaction.postings.length === 2 && transaction.postings[0]?.amount === transaction.postings[1]?.amount)).toBe(true);
     expect(command.outbox).toMatchObject({ idempotencyKey: input.idempotencyKey, effectiveLocalDate: "2026-08-30" });
     expect(() => createImportCommitCommand({ ...command.input, selectedRowIds: [preview.rows[1]!.id] })).toThrow("importable");
+  });
+});
+
+const databaseUrl = process.env.DATABASE_URL;
+const describeDatabase = databaseUrl ? describe : describe.skip;
+
+describeDatabase("PostgreSQL import lifecycle persistence", () => {
+  it("keeps retry keys unique while retaining same-batch duplicate rows for explicit review", async () => {
+    const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl! }) });
+    const suffix = crypto.randomUUID();
+    const user = await prisma.user.create({ data: { email: `task11-${suffix}@example.test` } });
+    const account = await prisma.financialAccount.create({ data: { userId: user.id, name: "Task 11 account", accountType: "SPENDING" } });
+    const batch = await prisma.importBatch.create({
+      data: {
+        userId: user.id,
+        idempotencyKey: `task11-import-${suffix}`,
+        uploadDigest: `sha256:${suffix}`,
+        mapping: { dateColumn: "Date", amountColumn: "Amount" },
+        effectiveLocalDate: new Date("2026-08-29T00:00:00.000Z"),
+      },
+    });
+    try {
+      await prisma.importRow.createMany({
+        data: [
+          { importBatchId: batch.id, accountId: account.id, fingerprint: "same-fingerprint", amount: "1.00", effectiveDate: new Date("2026-08-29T00:00:00.000Z"), raw: {}, state: "PARSED" },
+          { importBatchId: batch.id, accountId: account.id, fingerprint: "same-fingerprint", amount: "1.00", effectiveDate: new Date("2026-08-29T00:00:00.000Z"), raw: {}, state: "CONFLICT", userLocked: true, conflictDecision: "SKIP" },
+        ],
+      });
+      expect(await prisma.importRow.count({ where: { importBatchId: batch.id } })).toBe(2);
+      await expect(prisma.importBatch.create({ data: { userId: user.id, idempotencyKey: batch.idempotencyKey, uploadDigest: `sha256:retry-${suffix}`, mapping: {}, effectiveLocalDate: new Date("2026-08-29T00:00:00.000Z") } })).rejects.toThrow();
+    } finally {
+      await prisma.importBatch.delete({ where: { id: batch.id } });
+      await prisma.financialAccount.delete({ where: { id: account.id } });
+      await prisma.user.delete({ where: { id: user.id } });
+      await prisma.$disconnect();
+    }
   });
 });

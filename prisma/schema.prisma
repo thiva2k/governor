@@ -157,6 +157,13 @@ enum ImportRowState {
   SKIPPED
 }
 
+enum ImportConflictDecision {
+  SKIP
+  REPLACE
+  KEEP_EXISTING
+  MERGE_METADATA
+}
+
 enum PaydayState {
   OPEN
   PROPOSED
@@ -545,6 +552,12 @@ model ImportBatch {
   provider           SyncProvider     @default(MANUAL)
   state              ImportBatchState @default(CREATED)
   version            Int              @default(0)
+  idempotencyKey     String           @unique
+  uploadDigest       String
+  mapping            Json
+  currency           String           @default("LKR") @db.VarChar(3)
+  delimiter          String           @default(",") @db.VarChar(1)
+  decimalSeparator   String           @default(".") @db.VarChar(1)
   effectiveLocalDate DateTime         @db.Date
   createdAt          DateTime         @default(now()) @db.Timestamptz(3)
   updatedAt          DateTime         @updatedAt @db.Timestamptz(3)
@@ -552,27 +565,36 @@ model ImportBatch {
   rows               ImportRow[]
 
   @@index([userId, state, createdAt])
+  @@index([userId, idempotencyKey])
 }
 
 model ImportRow {
-  id                    String            @id @default(uuid()) @db.Uuid
-  importBatchId         String            @db.Uuid
-  accountId             String?           @db.Uuid
-  state                 ImportRowState    @default(PARSED)
-  version               Int               @default(0)
+  id                    String                  @id @default(uuid()) @db.Uuid
+  importBatchId         String                  @db.Uuid
+  accountId             String?                 @db.Uuid
+  state                 ImportRowState          @default(PARSED)
+  version               Int                     @default(0)
+  userLocked            Boolean                 @default(false)
+  conflictDecision      ImportConflictDecision?
+  primaryKey            String?
   providerTransactionId String?
   fingerprint           String
   merchant              String?
   description           String?
-  amount                Decimal           @db.Decimal(14, 2)
-  effectiveDate         DateTime          @db.Date
+  amount                Decimal                 @db.Decimal(14, 2)
+  effectiveDate         DateTime                @db.Date
   raw                   Json
-  createdAt             DateTime          @default(now()) @db.Timestamptz(3)
-  importBatch           ImportBatch       @relation(fields: [importBatchId], references: [id], onDelete: Cascade)
-  account               FinancialAccount? @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  validationErrors      Json?
+  importedTransactionId String?                 @db.Uuid
+  reconciledAt          DateTime?               @db.Timestamptz(3)
+  createdAt             DateTime                @default(now()) @db.Timestamptz(3)
+  importBatch           ImportBatch             @relation(fields: [importBatchId], references: [id], onDelete: Cascade)
+  account               FinancialAccount?       @relation(fields: [accountId], references: [id], onDelete: Restrict)
 
-  @@unique([importBatchId, fingerprint])
-  @@index([providerTransactionId])
+  @@index([accountId, providerTransactionId])
+  @@index([accountId, primaryKey])
+  @@index([accountId, fingerprint])
+  @@index([importBatchId, state])
   @@index([state, effectiveDate])
 }
 
