@@ -131,3 +131,12 @@ Plan: `docs/superpowers/plans/2026-08-28-governor-mvp.md`
 - Task-boundary gates passed: 196 unit tests, 14 component tests, 29 live PostgreSQL integration tests plus 1 intentional skip, all five migrations, seed twice, typecheck, Prisma validation/diff, lint with zero errors, and a fresh unrestricted Next.js 16 webpack production build.
 - Delivered screens and workflows: responsive control-room dashboard, transactions/add/CSV import, budgets and intervention, protected goals, payday, impulse control, recurring expenses, daily check-in, weekly review, accounts, editable settings, mobile navigation, and deployment documentation.
 - Final combined MVP gates, whole-product Sol audit, push, and Vercel deployment validation are next.
+
+## 2026-08-30 Final whole-product audit accepted
+
+- Sol audited the integrated MVP against the original behavioral, financial, mobile, and deployment requirements; Luna implemented the bounded correction batches and Terra performed the single independent combined review.
+- Terra final verdict at `30dfc81`: APPROVED with no remaining blocker, P1, or P2 after canonical ledger-direction, KPI, impulse-eligibility, and contrast corrections.
+- Final controller gates passed: 228 unit tests, 21 component tests, 34 live PostgreSQL integration tests plus 1 intentional skip, seven forward migrations, seed twice, zero Prisma drift, typecheck, lint, Prisma validation, diff check, and a fresh unrestricted Next.js 16 webpack production build.
+- Corrected product truth: the LKR 80,000 salary and sample expenses resolve to the seeded LKR 25,345.88 spending balance; Exit Fund targets LKR 100,000 while the distinct LKR 20,000 monthly savings target remains editable; manual, recurring, import, budget, check-in, and review flows share one posting convention.
+- Corrected presentation: exact Exit Fund and category progress, factual overspending choices, protected-value omission, Need/Want/Not sure records, policy-aware cooldown actions, merchant retention, check-in snapshot, real dark theme, and WCAG-AA primary controls.
+- No browser or Playwright package was downloaded. GitHub push and Vercel deployment/iPhone validation are next.
