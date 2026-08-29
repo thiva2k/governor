@@ -65,7 +65,8 @@ body {
 }
 
 .bottom-nav-add.is-active {
-  background: var(--primary-foreground);
+  background: var(--primary);
+  color: var(--primary-foreground);
 }
 
 .install-banner {

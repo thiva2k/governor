@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 
+import { impulseIntentLabel, type ImpulseIntent } from "../../lib/domain/impulse";
+
 type FormAction = (formData: FormData) => void | Promise<void>;
 type CategoryOption = { readonly id: string; readonly name: string };
 
@@ -66,9 +68,9 @@ export function ImpulseCooldownForm({ action, categories }: { readonly action: F
   return <form action={submit} className="compact-form"><IdempotencyKey value={key} /><label>Item<input name="item" required maxLength={200} /></label><label>Price<input name="amount" inputMode="decimal" required pattern="(?:0|[1-9][0-9]*)\\.[0-9]{2}" /></label><label>Reason<textarea name="reason" required maxLength={1000} /></label><fieldset><legend>Need or want?</legend><label><input name="intent" type="radio" value="NEED" required />Need</label><label><input name="intent" type="radio" value="WANT" />Want</label><label><input name="intent" type="radio" value="NOT_SURE" />Not sure</label></fieldset><label>Classification<select name="categoryId" required defaultValue=""><option value="" disabled>Select a category</option>{categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</select></label><label>For optional cooldowns<select name="cooldownChoice" defaultValue="WAIT"><option value="WAIT">Start the cooldown</option><option value="DECIDE_NOW">Decide now</option></select></label><WorkflowSubmissionStatus failure={failure} /><button type="submit">Start cooldown</button></form>;
 }
 
-export function ImpulseDecisionForm({ action, impulseId, version }: { readonly action: FormAction; readonly impulseId: string; readonly version: number }) {
+export function ImpulseDecisionForm({ action, impulseId, intent = "NOT_SURE", canExtendWait, version }: { readonly action: FormAction; readonly impulseId: string; readonly intent?: ImpulseIntent; readonly canExtendWait: boolean; readonly version: number }) {
   const { key, failure, submit } = useWorkflowSubmission("impulse-decision", action);
-  return <form action={submit} className="inline-form"><input name="impulseId" type="hidden" value={impulseId} /><input name="expectedState" type="hidden" value="DECISION" /><input name="expectedVersion" type="hidden" value={version} /><IdempotencyKey value={key} /><p>Do you still want this?</p><WorkflowSubmissionStatus failure={failure} /><button name="action" value="buy" type="submit">BUY</button><button name="action" value="skip" type="submit">SKIP</button><button name="action" value="extend_wait" type="submit">EXTEND WAIT</button></form>;
+  return <form action={submit} className="inline-form"><input name="impulseId" type="hidden" value={impulseId} /><input name="expectedState" type="hidden" value="DECISION" /><input name="expectedVersion" type="hidden" value={version} /><IdempotencyKey value={key} /><p>Intent: <span>{impulseIntentLabel(intent)}</span></p><p>Do you still want this?</p><WorkflowSubmissionStatus failure={failure} /><button name="action" value="buy" type="submit">BUY</button><button name="action" value="skip" type="submit">SKIP</button>{canExtendWait ? <button name="action" value="extend_wait" type="submit">EXTEND WAIT</button> : <p className="quiet-copy">No further extension is available for this cooldown.</p>}</form>;
 }
 
 export function MilestoneReviewForm({ action, goalId, milestoneId, goalVersion, milestoneVersion }: { readonly action: FormAction; readonly goalId: string; readonly milestoneId: string; readonly goalVersion: number; readonly milestoneVersion: number }) {

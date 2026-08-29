@@ -44,12 +44,24 @@ describe("Task 16 workflow forms", () => {
 
   it("uses calm active-cooldown friction and direct decision labels", () => {
     const action = async () => {};
-    render(<ImpulseDecisionForm action={action} impulseId="impulse-1" version={2} />);
+    render(<ImpulseDecisionForm action={action} impulseId="impulse-1" intent="WANT" canExtendWait={true} version={2} />);
 
     expect(screen.getByText("Do you still want this?")).not.toBeNull();
+    expect(screen.getByText("Want")).not.toBeNull();
     expect(screen.getByRole("button", { name: "BUY" })).not.toBeNull();
     expect(screen.getByRole("button", { name: "SKIP" })).not.toBeNull();
     expect(screen.getByRole("button", { name: "EXTEND WAIT" })).not.toBeNull();
+  });
+
+  it("preserves BUY and SKIP while omitting a guaranteed-rejected extension", () => {
+    const action = async () => {};
+    render(<ImpulseDecisionForm action={action} impulseId="impulse-1" intent="NOT_SURE" canExtendWait={false} version={2} />);
+
+    expect(screen.getByText("Not sure")).not.toBeNull();
+    expect(screen.getByRole("button", { name: "BUY" })).not.toBeNull();
+    expect(screen.getByRole("button", { name: "SKIP" })).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "EXTEND WAIT" })).toBeNull();
+    expect(screen.getByText("No further extension is available for this cooldown.")).not.toBeNull();
   });
 
   it("rotates its idempotency key only after a successful operation, retaining the exact key for a retry", async () => {

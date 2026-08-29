@@ -150,6 +150,33 @@ describe("impulse route contract", () => {
     expect(extended.scheduledDecisionTimeout).toMatchObject({ operation: "CREATE", type: "impulse.decision_timeout", dueAt: "2026-08-30T15:00:00.000Z", expectedState: "DECISION", expectedVersion: 8 });
   });
 
+  it("rejects an extension when the trusted policy limit has already been used", () => {
+    const policy = parseImpulseCooldownPolicy({ ownerId: owner, ...trusted });
+
+    expect(() => createImpulseWriteCommand({
+      action: "extend_wait",
+      id: "11111111-1111-4111-8111-eeeeeeeeeeef",
+      expectedState: "DECISION",
+      expectedVersion: 2,
+      idempotencyKey: "impulse-route-extension-limit",
+    }, {
+      ownerId: owner,
+      policy,
+      categoryIds: [category],
+      now: "2026-08-29T15:00:00.000Z",
+      impulse: {
+        id: "11111111-1111-4111-8111-eeeeeeeeeeef",
+        userId: owner,
+        categoryId: category,
+        state: "DECISION",
+        amount: "100.00",
+        version: 2,
+        extensionCount: 1,
+        dueAt: "2026-08-29T15:00:00.000Z",
+      },
+    })).toThrow("extension limit");
+  });
+
   it("uses request CAS expectations and emits no future callback for terminal decisions", () => {
     const policy = parseImpulseCooldownPolicy({ ownerId: owner, ...trusted });
     const impulse = {
