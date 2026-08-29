@@ -42,6 +42,8 @@ describe("domain time primitives", () => {
     expect(zoned.zone).toBe(GOVERNOR_TIME_ZONE);
     expect(() => LocalWallTime.parse("24:00")).toThrow();
     expect(() => createZonedWallTime(localDate, wallTime, "not/a-zone")).toThrow();
+    expect(() => createZonedWallTime(localDate, wallTime, "+05:30")).toThrow();
+    expect(() => LocalDate.fromInstant(Instant.parse("2026-08-29T00:00:00Z"), "-04:00")).toThrow();
   });
 
   it("derives Asia/Colombo local dates without conflating them with instants", () => {

@@ -51,4 +51,26 @@ describe("MoneyValue", () => {
     expect(() => MoneyValue.parse("1000000000000")).toThrow();
     expect(() => MoneyValue.parse("1.00").multiply("Infinity")).toThrow();
   });
+
+  it("accepts the exact positive and negative DECIMAL(14,2) limits", () => {
+    expect(MoneyValue.parse("999999999999.99").raw).toBe("999999999999.99");
+    expect(MoneyValue.parse("-999999999999.99").raw).toBe("-999999999999.99");
+  });
+
+  it("rejects values that round beyond the DECIMAL(14,2) limits", () => {
+    expect(() => MoneyValue.parse("999999999999.995")).toThrow(RangeError);
+    expect(() => MoneyValue.parse("-999999999999.995")).toThrow(RangeError);
+  });
+
+  it("rejects DECIMAL(14,2) overflow from arithmetic", () => {
+    const maximum = MoneyValue.parse("999999999999.99");
+    const minimum = MoneyValue.parse("-999999999999.99");
+
+    expect(() => maximum.add(MoneyValue.parse("0.01"))).toThrow(RangeError);
+    expect(() => minimum.add(MoneyValue.parse("-0.01"))).toThrow(RangeError);
+    expect(() => maximum.subtract(MoneyValue.parse("-0.01"))).toThrow(RangeError);
+    expect(() => minimum.subtract(MoneyValue.parse("0.01"))).toThrow(RangeError);
+    expect(() => MoneyValue.parse("500000000000.00").multiply("2")).toThrow(RangeError);
+    expect(() => MoneyValue.parse("-500000000000.00").multiply("2")).toThrow(RangeError);
+  });
 });

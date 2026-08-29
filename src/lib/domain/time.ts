@@ -183,6 +183,10 @@ function offsetMilliseconds(offset: string): number {
 }
 
 function assertIanaZone(zone: string): void {
+  if (zone.startsWith("+") || zone.startsWith("-")) {
+    throw new RangeError("Zone must be a valid IANA time zone");
+  }
+
   try {
     new Intl.DateTimeFormat("en-CA", { timeZone: zone }).format();
   } catch {
