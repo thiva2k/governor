@@ -68,3 +68,34 @@ The database-backed integration assertion verifies that batch retry idempotency 
 - The import module produces persistence-ready CAS/ledger/audit/outbox descriptors; executing those descriptors belongs in a future authorized DAL integration, which is outside Task 11's permitted production files.
 - Webpack verification remains a repository tooling compatibility issue between the pinned Next/TypeScript versions. The normal production build is green.
 - No source CSV is persisted; only parser row payloads needed for preview/audit are represented in the schema contract.
+
+## Correction — reviewer-blocking import integrity findings
+
+### Commit trail
+
+1. `cdbdf798fa351cbe0c01d74d67f3dc67e7e0b368` — `test(import): cover lifecycle correction regressions` (tests-only RED)
+2. `04c55c10d3d89b55b6ec5aa0ac03056a2e70895d` — `fix(import): harden lifecycle persistence` (GREEN)
+
+### Corrected behavior
+
+- Reconciliation now requires an exact primary-key match whenever a pending row has a primary key; fallback is considered only for rows without one. Missing cleared keys fail closed.
+- Lifecycle, conflict-decision, and reconciliation commands parse strict Zod schemas before descriptor construction: UUIDs, exact states/decisions, nonnegative integer versions, bounded safe idempotency keys, and offset-aware UTC instants are mandatory.
+- Import commits now require two trusted owner-scoped account snapshots. The selected preview account must equal the target account and the counter-account must be distinct; no account ID is derived or fabricated. Each imported transaction is an established `createTransactionWriteCommand` descriptor with a real header idempotency key, transaction CAS, and balanced trusted-account postings.
+- `ImportRow` now has a persisted provider-scoped dedupe key. The still-unmerged forward migration adds both same-batch and provider/account/cross-batch unique indexes. Preview remains a trusted-snapshot preflight; the database is the final concurrency guard.
+
+### Correction verification
+
+```text
+focused parser/lifecycle unit tests: 8 passed
+full unit tests: 117 passed
+focused PostgreSQL import integration: 3 passed
+full PostgreSQL-backed integrations: 10 passed, 1 skipped
+typecheck: pass
+lint: no errors (37 generated Prisma warnings)
+Prisma validate: pass
+normal next build: pass
+```
+
+The migration was deployed from an empty disposable PostgreSQL 16 database and `prisma migrate status` reported the schema current. The database test verifies same-batch rejection, cross-batch rejection for the same provider/account key, one-winner concurrent insert behavior, and acceptance for a separate owner's account.
+
+`next build --webpack` remains blocked by the pinned Next 16.3.3 + TypeScript 6 `--showConfig` compatibility failure; the normal production build is successful.
