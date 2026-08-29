@@ -37,6 +37,7 @@ describe("read-only bank synchronization contract", () => {
     expect(result).not.toHaveProperty("writes");
     expect(result).not.toHaveProperty("createTransaction");
     expect(Object.isFrozen(result.rows[0])).toBe(true);
+    expect(Object.getPrototypeOf(result.rows[0]?.metadata)).toBeNull();
   });
 
   it("fails closed without exposing raw unsafe metadata", () => {
@@ -51,5 +52,49 @@ describe("read-only bank synchronization contract", () => {
       description: "Lunch",
       metadata: { password: "do-not-echo" },
     }])).toThrow("metadata");
+  });
+
+  it("requires canonical UTC timestamps and accepts no offset variants", () => {
+    expect(() => synchronizeReadOnlyTransactions([{
+      accountId,
+      provider: "MANUAL",
+      occurredAt: "2026-08-29T06:32:03.000+05:30",
+      effectiveDate: "2026-08-29",
+      amount: "-12.50",
+      currency: "LKR",
+      merchant: "Store",
+      description: "Lunch",
+      metadata: {},
+    }])).toThrow("timestamp");
+  });
+
+  it("accepts only plain JSON metadata and blocks pollution and broader secret fields", () => {
+    class MetadataRecord {
+      readonly source = "manual";
+    }
+    const base = {
+      accountId,
+      provider: "MANUAL",
+      occurredAt: "2026-08-29T01:02:03.000Z",
+      effectiveDate: "2026-08-29",
+      amount: "-12.50",
+      currency: "LKR",
+      merchant: "Store",
+      description: "Lunch",
+    };
+    const nullPrototypeMetadata = Object.assign(Object.create(null), { source: "manual" });
+
+    expect(synchronizeReadOnlyTransactions([{ ...base, metadata: nullPrototypeMetadata }]).rows[0]?.metadata).toEqual({ source: "manual" });
+    for (const metadata of [
+      new Date(),
+      new MetadataRecord(),
+      JSON.parse('{"__proto__":"pollute"}'),
+      { constructor: "pollute" },
+      { prototype: "pollute" },
+      { apiKey: "do-not-echo" },
+      { privateKey: "do-not-echo" },
+    ]) {
+      expect(() => synchronizeReadOnlyTransactions([{ ...base, metadata }])).toThrow("metadata");
+    }
   });
 });

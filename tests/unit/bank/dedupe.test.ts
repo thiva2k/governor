@@ -48,6 +48,9 @@ describe("bank transaction dedupe", () => {
     expect(fingerprintFallbackTransaction(row({ merchant: "Cafe Store", description: " lunch colombo " }))).toBe(
       fingerprintFallbackTransaction(row()),
     );
+    expect(fingerprintFallbackTransaction(row({ provider: "HNB" }))).not.toBe(
+      fingerprintFallbackTransaction(row({ provider: "MANUAL" })),
+    );
     expect(() => fingerprintFallbackTransaction(row({ merchant: "", description: "" }))).toThrow("content");
   });
 
