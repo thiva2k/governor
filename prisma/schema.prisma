@@ -572,11 +572,13 @@ model ImportRow {
   id                    String                  @id @default(uuid()) @db.Uuid
   importBatchId         String                  @db.Uuid
   accountId             String?                 @db.Uuid
+  provider              SyncProvider            @default(MANUAL)
   state                 ImportRowState          @default(PARSED)
   version               Int                     @default(0)
   userLocked            Boolean                 @default(false)
   conflictDecision      ImportConflictDecision?
   primaryKey            String?
+  dedupeKey             String?
   providerTransactionId String?
   fingerprint           String
   merchant              String?
@@ -591,6 +593,8 @@ model ImportRow {
   importBatch           ImportBatch             @relation(fields: [importBatchId], references: [id], onDelete: Cascade)
   account               FinancialAccount?       @relation(fields: [accountId], references: [id], onDelete: Restrict)
 
+  @@unique([importBatchId, dedupeKey])
+  @@unique([provider, accountId, dedupeKey])
   @@index([accountId, providerTransactionId])
   @@index([accountId, primaryKey])
   @@index([accountId, fingerprint])

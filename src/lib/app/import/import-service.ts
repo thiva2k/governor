@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
+import { z } from "zod";
 
+import { createTransactionWriteCommand } from "../transactions/transaction-service";
 import { parseImportCsv, type ParsedImportRow } from "./import-parser";
 import type { ImportMapping } from "./import-mapper";
 
@@ -8,10 +10,12 @@ export interface ImportPreviewRow extends ParsedImportRow {
   readonly state: "PARSED" | "CONFLICT";
   readonly primaryKey?: string;
   readonly fallbackKey: string;
+  readonly dedupeKey: string;
 }
 
 export interface ImportPreview {
   readonly batchId: string;
+  readonly accountId: string;
   readonly rows: readonly ImportPreviewRow[];
   readonly summary: { readonly total: number; readonly importable: number; readonly invalid: number; readonly conflicts: number };
 }
@@ -38,42 +42,61 @@ export function createImportPreview(input: PreviewInput): ImportPreview {
     const dedupeKey = primaryKey ?? fallbackKey;
     const conflict = existing.has(dedupeKey) || seen.has(dedupeKey);
     seen.add(dedupeKey);
-    return Object.freeze({ ...row, id: stableUuid(`import-row:${input.batchId}:${row.rowNumber}`), state: conflict ? "CONFLICT" as const : "PARSED" as const, ...(primaryKey ? { primaryKey } : {}), fallbackKey });
+    return Object.freeze({ ...row, id: stableUuid(`import-row:${input.batchId}:${row.rowNumber}`), state: conflict ? "CONFLICT" as const : "PARSED" as const, ...(primaryKey ? { primaryKey } : {}), fallbackKey, dedupeKey });
   });
   const conflicts = rows.filter((row) => row.state === "CONFLICT").length;
-  return Object.freeze({ batchId: input.batchId, rows: Object.freeze(rows), summary: Object.freeze({ total: rows.length, importable: rows.length - conflicts, invalid: 0, conflicts }) });
+  return Object.freeze({ batchId: input.batchId, accountId: input.accountId, rows: Object.freeze(rows), summary: Object.freeze({ total: rows.length, importable: rows.length - conflicts, invalid: 0, conflicts }) });
 }
 
-export function createImportCommitCommand(input: { readonly userId: string; readonly batch: { readonly id: string; readonly userId: string; readonly state: "REVIEWING"; readonly version: number }; readonly preview: ImportPreview; readonly selectedRowIds: readonly string[]; readonly idempotencyKey: string }) {
-  if (!input.userId || input.userId !== input.batch.userId) throw new RangeError("Import commit owner mismatch");
-  if (!input.idempotencyKey || input.preview.batchId !== input.batch.id) throw new RangeError("Import commit has invalid batch or idempotency key");
-  const selected = input.selectedRowIds.map((id) => input.preview.rows.find((row) => row.id === id));
+const uuid = z.uuid();
+const idempotencyKey = z.string().min(1).max(160).regex(/^[A-Za-z0-9][A-Za-z0-9:_-]*$/);
+const version = z.number().int().nonnegative();
+const money = z.string().regex(/^-?(?:0|[1-9]\d*)\.\d{2}$/);
+const trustedAccount = z.strictObject({ id: uuid, userId: uuid });
+const commitInput = z.strictObject({
+  userId: uuid,
+  batch: z.strictObject({ id: uuid, userId: uuid, state: z.literal("REVIEWING"), version }),
+  preview: z.object({ batchId: uuid, accountId: uuid, rows: z.array(z.object({ id: uuid, state: z.enum(["PARSED", "CONFLICT"]), amount: money, effectiveDate: z.iso.date() }).passthrough()) }).passthrough(),
+  selectedRowIds: z.array(uuid).min(1),
+  idempotencyKey,
+  occurredAt: z.iso.datetime({ offset: true }),
+  accounts: z.strictObject({ target: trustedAccount, counter: trustedAccount }),
+});
+
+export function createImportCommitCommand(input: unknown) {
+  const command = commitInput.parse(input);
+  if (command.userId !== command.batch.userId || command.userId !== command.accounts.target.userId || command.userId !== command.accounts.counter.userId) throw new RangeError("Import commit owner mismatch");
+  if (command.accounts.target.id !== command.preview.accountId || command.accounts.target.id === command.accounts.counter.id) throw new RangeError("Import commit requires trusted distinct account context");
+  if (command.preview.batchId !== command.batch.id) throw new RangeError("Import commit has invalid batch");
+  const selected = command.selectedRowIds.map((id) => command.preview.rows.find((row) => row.id === id));
   if (selected.some((row) => !row || row.state !== "PARSED")) throw new RangeError("Only importable rows can be committed");
-  if (new Set(input.selectedRowIds).size !== input.selectedRowIds.length) throw new RangeError("Import rows must be selected once");
-  const rows = selected as ImportPreviewRow[];
+  if (new Set(command.selectedRowIds).size !== command.selectedRowIds.length) throw new RangeError("Import rows must be selected once");
+  const rows = selected as unknown as ImportPreviewRow[];
   const effectiveLocalDate = rows.map((row) => row.effectiveDate).sort().at(-1) ?? "1970-01-01";
   return Object.freeze({
-    input,
+    input: command,
     atomic: true,
-    batch: { aggregate: "import_batch" as const, id: input.batch.id, userId: input.userId, expectedState: "REVIEWING" as const, expectedVersion: input.batch.version, nextState: "COMMITTED" as const, nextVersion: input.batch.version + 1 },
-    rows: rows.map((row) => ({ aggregate: "import_row" as const, id: row.id, userId: input.userId, expectedState: "PARSED" as const, expectedVersion: 0, nextState: "IMPORTED" as const, nextVersion: 1 })),
-    transactions: rows.map((row) => transactionDescriptor(input.userId, row)),
-    audit: { userId: input.userId, entityType: "ImportBatch", entityId: input.batch.id, action: "import.batch_committed", data: { rowCount: rows.length, expectedVersion: input.batch.version, nextVersion: input.batch.version + 1 } },
-    outbox: { userId: input.userId, type: "import.batch_committed", aggregateType: "ImportBatch", aggregateId: input.batch.id, expectedState: "REVIEWING", idempotencyKey: input.idempotencyKey, effectiveLocalDate, payload: { rowIds: rows.map((row) => row.id) }, idempotency: { uniqueConstraint: "OutboxEvent.idempotencyKey" as const, key: input.idempotencyKey } },
+    batch: { aggregate: "import_batch" as const, id: command.batch.id, userId: command.userId, expectedState: "REVIEWING" as const, expectedVersion: command.batch.version, nextState: "COMMITTED" as const, nextVersion: command.batch.version + 1 },
+    rows: rows.map((row) => ({ aggregate: "import_row" as const, id: row.id, userId: command.userId, expectedState: "PARSED" as const, expectedVersion: 0, nextState: "IMPORTED" as const, nextVersion: 1 })),
+    transactions: rows.map((row) => transactionDescriptor(command.userId, command.idempotencyKey, row, command.accounts.target.id, command.accounts.counter.id)),
+    audit: { userId: command.userId, entityType: "ImportBatch", entityId: command.batch.id, action: "import.batch_committed", data: { rowCount: rows.length, expectedVersion: command.batch.version, nextVersion: command.batch.version + 1, occurredAt: command.occurredAt } },
+    outbox: { userId: command.userId, type: "import.batch_committed", aggregateType: "ImportBatch", aggregateId: command.batch.id, expectedState: "REVIEWING", idempotencyKey: command.idempotencyKey, effectiveLocalDate, payload: { rowIds: rows.map((row) => row.id), occurredAt: command.occurredAt }, idempotency: { uniqueConstraint: "OutboxEvent.idempotencyKey" as const, key: command.idempotencyKey } },
   });
 }
 
-function transactionDescriptor(userId: string, row: ImportPreviewRow) {
+function transactionDescriptor(userId: string, importIdempotencyKey: string, row: ImportPreviewRow, targetAccountId: string, counterAccountId: string) {
   const amount = row.amount.startsWith("-") ? row.amount.slice(1) : row.amount;
   const transactionId = stableUuid(`import-transaction:${row.id}`);
-  const debitAccountId = row.amount.startsWith("-") ? stableUuid(`import-counterparty:${row.id}`) : stableUuid(`import-cash:${row.id}`);
-  const creditAccountId = row.amount.startsWith("-") ? stableUuid(`import-cash:${row.id}`) : stableUuid(`import-counterparty:${row.id}`);
-  return Object.freeze({
-    id: transactionId, userId, kind: "EXPENSE" as const, state: "POSTED" as const, amount, currency: "LKR", effectiveDate: row.effectiveDate, source: "IMPORT" as const,
-    postings: Object.freeze([
-      { id: stableUuid(`import-posting-debit:${row.id}`), accountId: debitAccountId, amount, direction: "DEBIT" as const, status: "CLEARED" as const },
-      { id: stableUuid(`import-posting-credit:${row.id}`), accountId: creditAccountId, amount, direction: "CREDIT" as const, status: "CLEARED" as const },
-    ]),
+  const debitAccountId = row.amount.startsWith("-") ? targetAccountId : counterAccountId;
+  const creditAccountId = row.amount.startsWith("-") ? counterAccountId : targetAccountId;
+  return createTransactionWriteCommand({
+    userId,
+    idempotencyKey: `import:${createHash("sha256").update(`${importIdempotencyKey}:${row.id}`, "utf8").digest("hex")}`,
+    transaction: { id: transactionId, kind: "EXPENSE", state: "POSTED", amount, currency: "LKR", effectiveDate: row.effectiveDate, expectedVersion: 0 },
+    postings: [
+      { id: stableUuid(`import-posting-debit:${row.id}`), accountId: debitAccountId, amount, direction: "DEBIT", status: "CLEARED", expectedVersion: 0 },
+      { id: stableUuid(`import-posting-credit:${row.id}`), accountId: creditAccountId, amount, direction: "CREDIT", status: "CLEARED", expectedVersion: 0 },
+    ],
   });
 }
 

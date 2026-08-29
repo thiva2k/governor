@@ -25,11 +25,17 @@ ALTER TABLE "ImportRow"
   ADD COLUMN "userLocked" BOOLEAN NOT NULL DEFAULT false,
   ADD COLUMN "conflictDecision" "ImportConflictDecision",
   ADD COLUMN "primaryKey" TEXT,
+  ADD COLUMN "provider" "SyncProvider" NOT NULL DEFAULT 'MANUAL',
+  ADD COLUMN "dedupeKey" TEXT,
   ADD COLUMN "validationErrors" JSONB,
   ADD COLUMN "importedTransactionId" UUID,
   ADD COLUMN "reconciledAt" TIMESTAMPTZ(3);
 
 DROP INDEX "ImportRow_importBatchId_fingerprint_key";
+
+UPDATE "ImportRow"
+SET "dedupeKey" = 'legacy-import-row:' || "id"::text
+WHERE "dedupeKey" IS NULL;
 
 CREATE UNIQUE INDEX "ImportBatch_idempotencyKey_key" ON "ImportBatch"("idempotencyKey");
 CREATE INDEX "ImportBatch_userId_idempotencyKey_idx" ON "ImportBatch"("userId", "idempotencyKey");
@@ -37,6 +43,8 @@ CREATE INDEX "ImportRow_accountId_providerTransactionId_idx" ON "ImportRow"("acc
 CREATE INDEX "ImportRow_accountId_primaryKey_idx" ON "ImportRow"("accountId", "primaryKey");
 CREATE INDEX "ImportRow_accountId_fingerprint_idx" ON "ImportRow"("accountId", "fingerprint");
 CREATE INDEX "ImportRow_importBatchId_state_idx" ON "ImportRow"("importBatchId", "state");
+CREATE UNIQUE INDEX "ImportRow_importBatchId_dedupeKey_key" ON "ImportRow"("importBatchId", "dedupeKey");
+CREATE UNIQUE INDEX "ImportRow_provider_accountId_dedupeKey_key" ON "ImportRow"("provider", "accountId", "dedupeKey");
 
 ALTER TABLE "ImportBatch"
   ADD CONSTRAINT "ImportBatch_delimiter_valid" CHECK ("delimiter" IN (',', E'\\t')),
