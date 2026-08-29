@@ -16,6 +16,7 @@ const trustedTransitionSchema = z.object({ ownerId: id, policy: z.unknown(), cat
 
 type CreateImpulse = { readonly operation: "CREATE"; readonly id: string; readonly userId: string; readonly categoryId: string; readonly state: ImpulseState; readonly amount: string; readonly version: 0; readonly extensionCount: 0; readonly dueAt: string; readonly decisionExpiresAt: string; readonly item: string; readonly reason: string };
 type ImpulseCas = { readonly operation: "CAS"; readonly id: string; readonly userId: string; readonly expectedState: ImpulseState; readonly expectedVersion: number; readonly nextState: ImpulseState; readonly nextVersion: number; readonly patch: Readonly<Record<string, string | number>> };
+type DecisionTimeoutIntent = { readonly operation: "CREATE"; readonly type: "impulse.decision_timeout"; readonly dueAt: string; readonly expectedState: "DECISION"; readonly expectedVersion: number; readonly idempotencyKey: string; readonly data: { readonly userId: string; readonly type: "impulse.decision_timeout"; readonly aggregateType: "ImpulsePurchase"; readonly aggregateId: string; readonly state: "PENDING"; readonly expectedState: "DECISION"; readonly version: number; readonly dueAt: string; readonly idempotencyKey: string; readonly payload: { readonly state: "DECISION"; readonly version: number } } };
 
 type WriteResult = {
   readonly impulse: CreateImpulse | ImpulseCas;
@@ -23,6 +24,7 @@ type WriteResult = {
   readonly outbox: { readonly userId: string; readonly type: "impulse.state_changed"; readonly aggregateType: "ImpulsePurchase"; readonly aggregateId: string; readonly expectedState: ImpulseState; readonly idempotencyKey: string; readonly payload: Record<string, unknown>; readonly idempotency: { readonly uniqueConstraint: "OutboxEvent.idempotencyKey"; readonly key: string } };
   readonly scheduledNotification?: { readonly type: "impulse.cooldown_due"; readonly dueAt: string; readonly expectedState: "PENDING" | "EXTENDED"; readonly expectedVersion: number; readonly idempotencyKey: string };
   readonly decisionReady?: { readonly type: "impulse.decision_ready"; readonly expectedState: "DECISION"; readonly expectedVersion: number; readonly idempotencyKey: string };
+  readonly scheduledDecisionTimeout?: DecisionTimeoutIntent;
 };
 
 /** Returns schema-executable create/CAS descriptors; callers persist impulse, audit, and outbox atomically. */
@@ -40,7 +42,8 @@ function createCommand(command: z.infer<typeof createSchema>, rawTrusted: unknow
   if (cooldown.optional && command.skipOptionalCooldown === undefined) throw new RangeError("optional cooldown requires an explicit choice");
   const nextState: "PENDING" | "DECISION" = cooldown.optional && command.skipOptionalCooldown ? "DECISION" : "PENDING";
   const dueAt = nextState === "PENDING" ? addMinutes(command.now, cooldown.waitMinutes) : command.now;
-  const impulse: CreateImpulse = Object.freeze({ operation: "CREATE", id: command.id, userId: command.userId, categoryId: command.categoryId, state: nextState, amount, version: 0, extensionCount: 0, dueAt, decisionExpiresAt: dueAt, item: command.item, reason: command.reason });
+  const decisionExpiresAt = nextState === "DECISION" ? addMinutes(command.now, trusted.policy.decisionWindowMinutes) : dueAt;
+  const impulse: CreateImpulse = Object.freeze({ operation: "CREATE", id: command.id, userId: command.userId, categoryId: command.categoryId, state: nextState, amount, version: 0, extensionCount: 0, dueAt, decisionExpiresAt, item: command.item, reason: command.reason });
   return resultForCreate(impulse, command.idempotencyKey);
 }
 
@@ -76,14 +79,14 @@ function resultForCreate(impulse: CreateImpulse, idempotencyKey: string): WriteR
   const outbox = outboxFor(impulse.userId, impulse.id, "CREATED", 0, { state: impulse.state, version: 0 }, idempotencyKey);
   const audit = auditFor(impulse.userId, impulse.id, "impulse.created", "CREATED", 0, impulse.state, 0);
   if (impulse.state === "PENDING") return Object.freeze({ impulse, audit, outbox, scheduledNotification: { type: "impulse.cooldown_due", dueAt: impulse.dueAt, expectedState: "PENDING", expectedVersion: 0, idempotencyKey: `${idempotencyKey}:notification` } });
-  return Object.freeze({ impulse, audit, outbox, decisionReady: { type: "impulse.decision_ready", expectedState: "DECISION", expectedVersion: 0, idempotencyKey: `${idempotencyKey}:decision-ready` } });
+  return Object.freeze({ impulse, audit, outbox, decisionReady: { type: "impulse.decision_ready", expectedState: "DECISION", expectedVersion: 0, idempotencyKey: `${idempotencyKey}:decision-ready` }, scheduledDecisionTimeout: decisionTimeoutFor(impulse.userId, impulse.id, impulse.decisionExpiresAt, 0, idempotencyKey) });
 }
 
 function resultForCas(impulse: ImpulseCas, idempotencyKey: string, actionName: string): WriteResult {
   const outbox = outboxFor(impulse.userId, impulse.id, impulse.expectedState, impulse.expectedVersion, { state: impulse.nextState, version: impulse.nextVersion }, idempotencyKey);
   const audit = auditFor(impulse.userId, impulse.id, `impulse.${actionName}`, impulse.expectedState, impulse.expectedVersion, impulse.nextState, impulse.nextVersion);
   if (impulse.nextState === "PENDING" || impulse.nextState === "EXTENDED") return Object.freeze({ impulse, audit, outbox, scheduledNotification: { type: "impulse.cooldown_due", dueAt: impulse.patch.dueAt as string, expectedState: impulse.nextState, expectedVersion: impulse.nextVersion, idempotencyKey: `${idempotencyKey}:notification` } });
-  if (impulse.nextState === "DECISION") return Object.freeze({ impulse, audit, outbox, decisionReady: { type: "impulse.decision_ready", expectedState: "DECISION", expectedVersion: impulse.nextVersion, idempotencyKey: `${idempotencyKey}:decision-ready` } });
+  if (impulse.nextState === "DECISION") return Object.freeze({ impulse, audit, outbox, decisionReady: { type: "impulse.decision_ready", expectedState: "DECISION", expectedVersion: impulse.nextVersion, idempotencyKey: `${idempotencyKey}:decision-ready` }, scheduledDecisionTimeout: decisionTimeoutFor(impulse.userId, impulse.id, impulse.patch.decisionExpiresAt as string, impulse.nextVersion, idempotencyKey) });
   return Object.freeze({ impulse, audit, outbox });
 }
 
@@ -93,6 +96,20 @@ function outboxFor(userId: string, aggregateId: string, expectedState: ImpulseSt
 
 function auditFor(userId: string, entityId: string, actionName: string, expectedState: ImpulseState, expectedVersion: number, nextState: ImpulseState, nextVersion: number): WriteResult["audit"] {
   return Object.freeze({ userId, entityType: "ImpulsePurchase", entityId, action: actionName, data: { expectedState, expectedVersion, nextState, nextVersion } });
+}
+
+function decisionTimeoutFor(userId: string, aggregateId: string, dueAt: string, expectedVersion: number, idempotencyKey: string): DecisionTimeoutIntent {
+  const key = `${idempotencyKey}:decision-timeout`;
+  const data: DecisionTimeoutIntent["data"] = { userId, type: "impulse.decision_timeout", aggregateType: "ImpulsePurchase", aggregateId, state: "PENDING", expectedState: "DECISION", version: expectedVersion, dueAt, idempotencyKey: key, payload: { state: "DECISION", version: expectedVersion } };
+  return Object.freeze({
+    operation: "CREATE",
+    type: "impulse.decision_timeout",
+    dueAt,
+    expectedState: "DECISION",
+    expectedVersion,
+    idempotencyKey: key,
+    data,
+  });
 }
 
 function parseCreateTrusted(input: unknown): { readonly ownerId: string; readonly policy: ImpulseCooldownPolicy; readonly categoryIds: readonly string[] } {
