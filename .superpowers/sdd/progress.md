@@ -75,3 +75,11 @@ Plan: `docs/superpowers/plans/2026-08-28-governor-mvp.md`
 - Gates passed: 119 unit tests, 10 focused recurring/budget/emergency tests, focused integration contract, full live PostgreSQL integration (8 passed, 1 intentionally skipped), Prisma migration deployment/validation, typecheck, lint with zero errors, and production webpack build.
 - Financial invariants: exact partial-payment totals/residuals, one-off and monthly idempotency, leap-safe month end, refund-aware cleared budget usage, 70/85/100 threshold crossings, factual overspending interventions, and owner/version-scoped Emergency Mode recommendations.
 - Task 10 is in correction review while Task 11 CSV import is completing in an isolated worktree.
+
+## 2026-08-29 Task 10 accepted
+
+- TDD/report commits: `5b45249`, `7560cd3`, `f31e905`, `eb1e6b0`, `a4a8b5a`, `a4ffc8c`, `1f7f7f1`, `5efe867`, `b39284e`; integrated by merge `89bd1aa46fdfa4323bd647acb04f17b34e033f36`.
+- Independent Terra final review: APPROVED after correcting seed precedence, enforcing a conservative regex subset, honoring manual classifications, chronologically sorting rule creation instants, and binding post-CAS idempotent replays to the full original command fingerprint.
+- Merged gates passed: 128 unit tests across 19 files, actual seeded-rule evaluation integration, full live PostgreSQL integration at the Task 10 branch boundary, typecheck, Prisma validation, lint with zero errors, and production webpack build.
+- Categorization invariants: EXACT/CONTAINS/REGEX stable precedence, normalized deterministic matches, Uber Eats/Uber One protected from generic Uber, owner-scoped categories, manual override supremacy, and retry-safe schema-valid CAS/audit/outbox descriptors.
+- Task 11 CSV import is in final re-review; Tasks 12 and 13 are implementing in isolated worktrees.
