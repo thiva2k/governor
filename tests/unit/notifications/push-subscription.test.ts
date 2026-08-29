@@ -20,13 +20,15 @@ describe("push subscription and permission boundaries", () => {
     ]) expect(() => parseBrowserPushSubscription(invalid)).toThrow();
   });
 
-  it("uses owner-scoped endpoint upsert, fails closed on takeover, and keeps secrets out of audit/noop descriptors", () => {
-    const created = createPushSubscriptionUpsert({ userId: owner, subscriptionId: "33333333-3333-4333-8333-333333333333", browserSubscription, existing: null });
+  it("uses exact normalized endpoint snapshots: retry is a noop, a new device creates, and takeover fails closed", () => {
+    const created = createPushSubscriptionUpsert({ userId: owner, subscriptionId: "33333333-3333-4333-8333-333333333333", browserSubscription, existingForEndpoint: null });
     expect(created).toMatchObject({ operation: "CREATE", subscription: { userId: owner, endpoint, p256dh: browserSubscription.keys.p256dh, auth: browserSubscription.keys.auth, version: 0 }, audit: { userId: owner, action: "push_subscription.created" } });
     expect(JSON.stringify(created.audit)).not.toMatch(/auth|p256dh|endpoint/i);
-    const retry = createPushSubscriptionUpsert({ userId: owner, subscriptionId: "33333333-3333-4333-8333-333333333333", browserSubscription, existing: { id: "33333333-3333-4333-8333-333333333333", userId: owner, version: 4 } });
+    const retry = createPushSubscriptionUpsert({ userId: owner, subscriptionId: "33333333-3333-4333-8333-333333333333", browserSubscription, existingForEndpoint: { id: "33333333-3333-4333-8333-333333333333", userId: owner, endpoint, version: 4 } });
     expect(retry).toEqual({ operation: "NOOP", reason: "already_owned", subscription: { id: "33333333-3333-4333-8333-333333333333", version: 4 } });
-    expect(() => createPushSubscriptionUpsert({ userId: owner, subscriptionId: "33333333-3333-4333-8333-333333333333", browserSubscription, existing: { id: "44444444-4444-4444-8444-444444444444", userId: other, version: 0 } })).toThrow("owned");
+    expect(createPushSubscriptionUpsert({ userId: owner, subscriptionId: "55555555-5555-4555-8555-555555555555", browserSubscription: { ...browserSubscription, endpoint: "https://push.example.test/subscription/other" }, existingForEndpoint: null })).toMatchObject({ operation: "CREATE", subscription: { endpoint: "https://push.example.test/subscription/other" } });
+    expect(() => createPushSubscriptionUpsert({ userId: owner, subscriptionId: "33333333-3333-4333-8333-333333333333", browserSubscription, existingForEndpoint: { id: "44444444-4444-4444-8444-444444444444", userId: other, endpoint, version: 0 } })).toThrow("owned");
+    expect(() => createPushSubscriptionUpsert({ userId: owner, subscriptionId: "33333333-3333-4333-8333-333333333333", browserSubscription, existingForEndpoint: { id: "44444444-4444-4444-8444-444444444444", userId: owner, endpoint: "https://push.example.test/wrong", version: 0 } })).toThrow("endpoint");
     expect(createUnsubscribeCommand({ userId: owner, subscription: { id: "33333333-3333-4333-8333-333333333333", userId: owner, version: 2 } })).toMatchObject({ operation: "DELETE", expectedVersion: 2, audit: { action: "push_subscription.deleted" } });
     expect(() => createUnsubscribeCommand({ userId: owner, subscription: { id: "33333333-3333-4333-8333-333333333333", userId: other, version: 2 } })).toThrow("owner");
   });
