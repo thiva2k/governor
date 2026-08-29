@@ -8,8 +8,7 @@ export interface PaydayAllocation {
   readonly name: string;
   readonly amount: string;
   readonly isReserved: boolean;
-  readonly isRepresented: boolean;
-  readonly version: number;
+  readonly isRepresented?: boolean;
 }
 
 const money = /^(?:0|[1-9]\d*)\.\d{2}$/;
