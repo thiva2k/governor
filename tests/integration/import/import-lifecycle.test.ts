@@ -173,6 +173,11 @@ describeDatabase("Task 16 import workflow corrections", () => {
       expect(rows.map((row) => row.state).sort()).toEqual(["CONFLICT", "PARSED"]);
       expect(new Set(rows.map((row) => row.fingerprint))).toHaveLength(1);
     } finally {
+      await prisma.auditLog.deleteMany({ where: { userId: user.id } });
+      await prisma.outboxEvent.deleteMany({ where: { userId: user.id } });
+      await prisma.transactionPosting.deleteMany({ where: { userId: user.id } });
+      await prisma.transaction.deleteMany({ where: { userId: user.id } });
+      await prisma.importRow.deleteMany({ where: { importBatch: { userId: user.id } } });
       await prisma.importBatch.deleteMany({ where: { userId: user.id } });
       await prisma.financialAccount.delete({ where: { id: account.id } });
       await prisma.user.delete({ where: { id: user.id } });
@@ -196,9 +201,9 @@ describeDatabase("Task 16 import workflow corrections", () => {
     const mergeRowId = crypto.randomUUID();
     const workflow = createImportWorkflow(prisma);
     try {
-      await prisma.transaction.create({ data: { id: sourceId, userId: user.id, kind: "EXPENSE", state: "POSTED", amount: "100.00", effectiveDate: new Date("2026-08-29T00:00:00.000Z"), source: "IMPORT", idempotencyKey: `task16-source-${suffix}` } });
+      await prisma.transaction.create({ data: { id: sourceId, userId: user.id, kind: "EXPENSE", state: "POSTED", amount: "100.00", effectiveDate: new Date("2026-08-29T00:00:00.000Z"), source: "IMPORT", notes: "Old description", idempotencyKey: `task16-source-${suffix}` } });
       await prisma.transactionPosting.createMany({ data: [
-        { id: sourceDebit, userId: user.id, transactionId: sourceId, accountId: account.id, amount: "100.00", direction: "DEBIT", status: "CLEARED", effectiveDate: new Date("2026-08-29T00:00:00.000Z"), source: "IMPORT", merchant: "Old merchant", description: "Old description" },
+        { id: sourceDebit, userId: user.id, transactionId: sourceId, accountId: account.id, amount: "100.00", direction: "DEBIT", status: "CLEARED", effectiveDate: new Date("2026-08-29T00:00:00.000Z"), source: "IMPORT", merchant: "Old merchant" },
         { id: sourceCredit, userId: user.id, transactionId: sourceId, accountId: counter.id, amount: "100.00", direction: "CREDIT", status: "CLEARED", effectiveDate: new Date("2026-08-29T00:00:00.000Z"), source: "IMPORT" },
       ] });
       await prisma.importRow.create({ data: { id: originalRowId, importBatchId: originalBatch.id, accountId: account.id, state: "IMPORTED", dedupeKey: "task16:replace", dedupeClaimKey: "task16:replace", idempotencyKey: `task16-row-original-${suffix}`, fingerprint: "task16-replace-fingerprint", merchant: "Old merchant", description: "Old description", amount: "100.00", effectiveDate: new Date("2026-08-29T00:00:00.000Z"), raw: {}, importedTransactionId: sourceId } });
@@ -236,9 +241,12 @@ describeDatabase("Task 16 import workflow corrections", () => {
       expect(await prisma.outboxEvent.count({ where: { userId: user.id } })).toBe(4);
       expect(await prisma.auditLog.count({ where: { userId: user.id } })).toBe(4);
     } finally {
-      await prisma.importBatch.deleteMany({ where: { userId: user.id } });
+      await prisma.auditLog.deleteMany({ where: { userId: user.id } });
+      await prisma.outboxEvent.deleteMany({ where: { userId: user.id } });
       await prisma.transactionPosting.deleteMany({ where: { userId: user.id } });
       await prisma.transaction.deleteMany({ where: { userId: user.id } });
+      await prisma.importRow.deleteMany({ where: { importBatch: { userId: user.id } } });
+      await prisma.importBatch.deleteMany({ where: { userId: user.id } });
       await prisma.financialAccount.deleteMany({ where: { userId: user.id } });
       await prisma.user.delete({ where: { id: user.id } });
       await prisma.$disconnect();
