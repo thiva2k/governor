@@ -85,6 +85,10 @@ describe("read-only bank synchronization contract", () => {
     const nullPrototypeMetadata = Object.assign(Object.create(null), { source: "manual" });
 
     expect(synchronizeReadOnlyTransactions([{ ...base, metadata: nullPrototypeMetadata }]).rows[0]?.metadata).toEqual({ source: "manual" });
+    expect(synchronizeReadOnlyTransactions([{
+      ...base,
+      metadata: { valid: true, paid: "yes", sourceId: "manual-import" },
+    }]).rows[0]?.metadata).toEqual({ valid: true, paid: "yes", sourceId: "manual-import" });
     for (const metadata of [
       new Date(),
       new MetadataRecord(),
@@ -93,6 +97,12 @@ describe("read-only bank synchronization contract", () => {
       { prototype: "pollute" },
       { apiKey: "do-not-echo" },
       { privateKey: "do-not-echo" },
+      { accessToken: "do-not-echo" },
+      { authToken: "do-not-echo" },
+      { password: "do-not-echo" },
+      { pin: "do-not-echo" },
+      { otp: "do-not-echo" },
+      { cardPin: "do-not-echo" },
     ]) {
       expect(() => synchronizeReadOnlyTransactions([{ ...base, metadata }])).toThrow("metadata");
     }
