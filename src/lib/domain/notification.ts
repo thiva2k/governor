@@ -36,10 +36,13 @@ const criticalTypes = new Set<NotificationType>(["BUDGET_WARNING", "IMPULSE_COMP
 export type NotificationPayload = z.infer<typeof intentSchema>["payload"];
 
 export function parseNotificationPayload(type: NotificationType, payload: unknown): NotificationPayload {
+  assertJsonPayload(payload);
   return intentSchema.parse({ userId: "00000000-0000-4000-8000-000000000000", notificationId: "00000000-0000-4000-8000-000000000000", type, effectiveLocalDate: "2028-02-29", dueAt: "2028-02-29T00:00:00.000Z", idempotencyKey: "notification:payload", payload }).payload;
 }
 
 export function createNotificationIntent(input: unknown) {
+  if (typeof input !== "object" || input === null || Array.isArray(input)) throw new TypeError("Notification intent must be a plain object");
+  assertJsonPayload((input as Record<string, unknown>).payload);
   const command = intentSchema.parse(input);
   const dueAt = Instant.parse(command.dueAt).toString();
   const effectiveLocalDate = LocalDate.parse(command.effectiveLocalDate).toString();
@@ -107,4 +110,25 @@ export function transitionOutbox(input: { state: OutboxState; event: "claim" | "
 function assertVersion(actual: number, expected: number): void {
   if (!Number.isInteger(actual) || actual < 0 || !Number.isInteger(expected) || expected < 0) throw new TypeError("Version must be a non-negative integer");
   if (actual !== expected) throw new RangeError("Notification version is stale");
+}
+
+function assertJsonPayload(value: unknown, depth = 0): void {
+  if (depth > 4) throw new RangeError("Notification payload exceeds its safe depth");
+  if (value === null || typeof value === "string" || typeof value === "boolean") return;
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) throw new TypeError("Notification payload must be JSON-safe");
+    return;
+  }
+  if (Array.isArray(value)) {
+    if (value.length > 20) throw new RangeError("Notification payload exceeds its safe bound");
+    value.forEach((item) => assertJsonPayload(item, depth + 1));
+    return;
+  }
+  if (typeof value !== "object" || Object.getPrototypeOf(value) !== Object.prototype) throw new TypeError("Notification payload must use plain JSON objects");
+  const entries = Object.entries(value as Record<string, unknown>);
+  if (entries.length > 20 || JSON.stringify(value).length > 4096) throw new RangeError("Notification payload exceeds its safe bound");
+  for (const [name, item] of entries) {
+    if (/password|token|secret|account.?number|p256dh|auth|endpoint|vapid|private.?key/i.test(name)) throw new RangeError("Notification payload contains credential material");
+    assertJsonPayload(item, depth + 1);
+  }
 }
