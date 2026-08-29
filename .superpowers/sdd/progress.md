@@ -57,3 +57,12 @@ Plan: `docs/superpowers/plans/2026-08-28-governor-mvp.md`
 - Gates passed: 98 unit tests, 13 focused safe-to-spend tests, typecheck, Prisma validation, lint with zero errors, and production webpack build.
 - Financial invariants: cleared spending-account balance only, pending visible but excluded, transfer cash effects without KPI misclassification, exact-once encumbrances, no discretionary ceiling deduction, negative values unclamped, and deterministic retry-safe recompute markers.
 - Task 08 is next: payday allocation and savings-milestone state machines.
+
+## 2026-08-29 Task 08 accepted
+
+- Initial TDD/report commits: `af74752c671387305a78c7c30a903c404dc8b3fe`, `fc6bbc7d94d6151c95490cb7920e35fec2452dce`, `0fca28f60194bec02acfe92058e267b058114303`.
+- Correction TDD/report commits: `dc5303becf849b895e064435ca09220e99f3b385`, `197727123d65641f89478da1c0a03576f98dbc06`, `a0edc31c4e7b7a9cd8b0ef6a86a3d35553918147`.
+- Independent Terra final review: APPROVED after complete milestone aggregate/ownership checks, schema-executable audit/outbox descriptors, and create-only allocation persistence corrections.
+- Gates passed: 109 unit tests, 11 focused payday/savings tests, typecheck, Prisma validation, lint with zero errors, and production webpack build.
+- Workflow invariants: explicit versioned payday states, exact allocation guard/reservations, retry-safe atomic plans, manual ordered milestone confirmation, final goal completion only from a complete trusted snapshot, and protected-savings visibility isolated from financial values.
+- Task 09 is next: recurring occurrences, budget interventions, and emergency-mode policy.
