@@ -25,6 +25,7 @@ export interface CategoryOverrideSnapshot {
     readonly userId: string;
     readonly postingId: string;
     readonly categoryId: string;
+    readonly expectedPostingVersion: number;
     readonly idempotencyKey: string;
     readonly reason: string;
     readonly reviewedAt: string;
@@ -96,8 +97,10 @@ function replayPersistedOverride(input: CategoryOverrideInput, snapshot: Categor
   if (prior.userId !== input.userId
     || prior.postingId !== input.postingId
     || prior.categoryId !== input.categoryId
+    || prior.expectedPostingVersion !== input.expectedPostingVersion
     || prior.reason !== input.reason
-    || prior.reviewedAt !== input.reviewedAt) {
+    || prior.reviewedAt !== input.reviewedAt
+    || prior.outboxKey !== input.idempotencyKey) {
     throw new RangeError("Override idempotency key payload mismatch");
   }
   return { kind: "REPLAY", postingId: input.postingId, idempotencyKey: input.idempotencyKey, outboxKey: prior.outboxKey, posting: null, audit: null, outbox: null };
