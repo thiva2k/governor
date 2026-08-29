@@ -41,3 +41,11 @@ Plan: `docs/superpowers/plans/2026-08-28-governor-mvp.md`
 - Gates passed: 70 unit tests, 12 focused authorization/DAL tests, live PostgreSQL integration (7 passed, 1 intentionally skipped), Prisma validation, typecheck, lint with zero errors, and production webpack build.
 - Security/data boundary: transaction reads are authenticated and owner-scoped, caller-supplied owner authority is ignored, premature mutation surfaces were removed, internal fields are projected out, and API money is serialized as exact two-decimal strings.
 - Task 06 is in progress on the isolated `task06-ledger` branch: balanced postings, transfer neutrality, deterministic reversals, partial settlement, and versioned transaction states.
+
+## 2026-08-29 Task 06 accepted
+
+- TDD commits: `8182db77d8a45cc05b8411a94a9df12edfcce057`, `f37af21b7f1d8994e1b8beb235da02e2cc2f2ace`, `2d04b093444a97c94f27c600f29ec5508fba0abe`, `b3f39110b06fe4ffba1cba1ed60933d373ed7e52`, `700070160b4035f7f74251ca007ebe409aef336c`, `ade5f77da667a4036e784bdf4de29f77f5393e33`; integrated by merge commit `b66828880ee4af3e48a8f57fb17315fb7a412385`.
+- Independent Terra final review: APPROVED with no findings after persistence-safe settlement, posting CAS/version, header/outbox idempotency, state-transition patch, date-validation, and exact-union corrections.
+- Merged gates passed: 85 unit tests across 11 files, typecheck, Prisma validation, lint with zero errors, and production webpack build.
+- Financial invariants: balanced debit/credit postings, transfer KPI neutrality, pending exclusion, deterministic linked reversals, exact multi-leg partial settlement with UUID residual creates, immutable/versioned CAS operations, and retry-safe idempotency boundaries.
+- Task 07 is next: deterministic safe-to-spend calculation and encumbrance guards.
