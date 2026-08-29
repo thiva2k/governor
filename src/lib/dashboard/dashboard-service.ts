@@ -24,11 +24,23 @@ function sum(values: readonly string[]): string {
   return values.reduce((total, value) => total.add(MoneyValue.parse(value)), MoneyValue.parse("0.00")).raw;
 }
 
+function compareMoney(left: MoneyValue, right: MoneyValue): number {
+  const difference = left.subtract(right).raw;
+  if (difference === "0.00") return 0;
+  return difference.startsWith("-") ? -1 : 1;
+}
+
+function paydayAllocationState(cycleState: string, isReserved: boolean): "PROPOSED" | "CONFIRMED" | "RESERVED" {
+  if (!isReserved) return "PROPOSED";
+  if (cycleState === "CONFIRMED") return "CONFIRMED";
+  return cycleState === "ALLOCATED" || cycleState === "ACTIVE" ? "RESERVED" : "PROPOSED";
+}
+
 function budgetIntervention(budgets: DashboardViewModel["budgets"]): string | null {
   const exceeded = budgets
     .map((budget) => ({ ...budget, overage: MoneyValue.parse(budget.spentAmount).subtract(MoneyValue.parse(budget.limitAmount)) }))
     .filter((budget) => !budget.overage.raw.startsWith("-") && budget.overage.raw !== "0.00")
-    .sort((left, right) => right.overage.raw.localeCompare(left.overage.raw) || left.name.localeCompare(right.name))[0];
+    .sort((left, right) => compareMoney(right.overage, left.overage) || (left.name < right.name ? -1 : left.name > right.name ? 1 : 0))[0];
   return exceeded === undefined ? null : `${exceeded.name} is over its budget by LKR ${exceeded.overage.raw}.`;
 }
 
@@ -47,7 +59,11 @@ export async function getDashboardViewModel(userId: string, now = new Date()): P
     prisma.recurringOccurrence.findMany({ where: { recurringExpense: { userId } }, include: { recurringExpense: { select: { priority: true } } } }),
     prisma.impulsePurchase.findMany({ where: { userId, state: { in: ["SKIPPED", "EXPIRED"] } }, select: { amount: true } }),
     prisma.savingsGoal.findFirst({ where: { userId, state: "ACTIVE" }, include: { milestones: { where: { state: { not: "UNLOCKED" } }, orderBy: { amount: "asc" }, take: 1 } }, orderBy: { createdAt: "asc" } }),
-    prisma.paydayCycle.findFirst({ where: { userId, state: { in: ["OPEN", "PROPOSED", "CONFIRMED", "ALLOCATED", "ACTIVE"] } }, orderBy: { endDate: "asc" } }),
+    prisma.paydayCycle.findFirst({
+      where: { userId, state: { in: ["OPEN", "PROPOSED", "CONFIRMED", "ALLOCATED", "ACTIVE"] } },
+      include: { allocations: { select: { id: true, amount: true, isReserved: true, isRepresented: true } } },
+      orderBy: { endDate: "asc" },
+    }),
   ]);
   if (settings === null) return { kind: "empty", message: "Financial settings are not configured yet." };
 
@@ -70,6 +86,12 @@ export async function getDashboardViewModel(userId: string, now = new Date()): P
     nextSalaryLocalDate: payday === null ? today : localDate(payday.endDate),
     postings: postings.map((posting) => ({ id: posting.id, accountId: posting.accountId, isSpendingAccount: posting.account.isSpendingAccount, amount: MoneyValue.parse(posting.amount.toFixed(2)), direction: posting.direction, status: posting.status, transactionState: posting.transaction.state, transactionKind: posting.transaction.kind })),
     recurringOccurrences: occurrences.map((occurrence) => ({ id: occurrence.id, priority: occurrence.recurringExpense.priority, state: occurrence.state, dueLocalDate: localDate(occurrence.dueDate), remainingAmount: MoneyValue.parse(occurrence.amountDue.minus(occurrence.amountPaid).toFixed(2)) })),
+    paydayAllocations: payday?.allocations.map((allocation) => ({
+      id: allocation.id,
+      state: paydayAllocationState(payday.state, allocation.isReserved),
+      remainingAmount: MoneyValue.parse(allocation.amount.toFixed(2)),
+      representedByClearedPosting: allocation.isRepresented,
+    })) ?? [],
     safetyBuffer: MoneyValue.parse(settings.safetyBuffer.toFixed(2)),
   });
   const dueWithin = (days: number) => sum(occurrences
