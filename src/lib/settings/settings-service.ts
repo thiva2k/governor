@@ -2,7 +2,8 @@ import "server-only";
 
 import { createHash } from "node:crypto";
 
-import type { PrismaClient } from "../../generated/prisma/client";
+import { createProtectedSavingsVisibilityCommand } from "../app/savings-goals/savings-goal-state-machine";
+import type { Prisma, PrismaClient } from "../../generated/prisma/client";
 import { getPrisma } from "../prisma";
 
 export interface SettingsViewModel {
@@ -40,6 +41,14 @@ export interface ProtectedSavingsVisibilityCommand {
   readonly settings: { readonly id: string; readonly userId: string; readonly expectedVersion: number; readonly protectedSavingsHidden: boolean; readonly nextVersion: number };
   readonly audit: { readonly userId: string; readonly entityType: "UserSettings"; readonly entityId: string; readonly action: string; readonly data: { readonly protectedSavingsHidden: boolean } };
   readonly outbox: { readonly userId: string; readonly type: string; readonly aggregateType: "UserSettings"; readonly aggregateId: string; readonly idempotencyKey: string; readonly payload: { readonly protectedSavingsHidden: boolean } };
+}
+
+export interface ProtectedSavingsVisibilityRequest {
+  readonly userId: string;
+  readonly settingsId: string;
+  readonly expectedVersion: number;
+  readonly visibility: "HIDDEN" | "VISIBLE";
+  readonly idempotencyKey: string;
 }
 
 function serialize(row: { id: string; version: number; monthlyIncome: { toFixed: (digits: number) => string }; safetyBuffer: { toFixed: (digits: number) => string }; emergencyThreshold: { toFixed: (digits: number) => string }; emergencyMode: SettingsViewModel["emergencyMode"]; protectedSavingsHidden: boolean; cooldownRules: unknown; notificationPreferences: unknown }): SettingsViewModel {
@@ -81,6 +90,29 @@ function assertIdempotency(existing: { readonly userId: string | null; readonly 
   throw new RangeError("Settings idempotency key is already used for a different request");
 }
 
+function visibilityFingerprint(userId: string, settingsId: string, expectedVersion: number, protectedSavingsHidden: boolean): string {
+  return fingerprint({ userId, settingsId, expectedVersion, protectedSavingsHidden });
+}
+
+async function preflightVisibilityIdempotency(transaction: Prisma.TransactionClient, idempotencyKey: string, userId: string, requestFingerprint: string): Promise<boolean> {
+  const existing = await transaction.outboxEvent.findUnique({ where: { idempotencyKey }, select: { userId: true, payload: true } });
+  return assertIdempotency(existing, userId, requestFingerprint);
+}
+
+async function persistVisibility(transaction: Prisma.TransactionClient, command: ProtectedSavingsVisibilityCommand, requestFingerprint: string): Promise<void> {
+  const update = await transaction.userSettings.updateMany({
+    where: { id: command.settings.id, userId: command.settings.userId, version: command.settings.expectedVersion },
+    data: { protectedSavingsHidden: command.settings.protectedSavingsHidden, version: command.settings.nextVersion },
+  });
+  if (update.count !== 1) {
+    const settled = await preflightVisibilityIdempotency(transaction, command.outbox.idempotencyKey, command.settings.userId, requestFingerprint);
+    if (settled) return;
+    throw new RangeError("Settings version is stale");
+  }
+  await transaction.auditLog.create({ data: { userId: command.audit.userId, entityType: command.audit.entityType, entityId: command.audit.entityId, action: command.audit.action, data: command.audit.data } });
+  await transaction.outboxEvent.create({ data: { userId: command.outbox.userId, type: command.outbox.type, aggregateType: command.outbox.aggregateType, aggregateId: command.outbox.aggregateId, idempotencyKey: command.outbox.idempotencyKey, payload: { ...command.outbox.payload, fingerprint: requestFingerprint } } });
+}
+
 export function createSettingsService(prisma: PrismaClient = getPrisma()) {
   return {
     async findForOwner(userId: string): Promise<SettingsViewModel | null> {
@@ -92,21 +124,28 @@ export function createSettingsService(prisma: PrismaClient = getPrisma()) {
       return Object.freeze(rows.map((row) => Object.freeze({ id: row.id, name: row.name, limitAmount: row.limitAmount.toFixed(2), version: row.version })));
     },
     async applyVisibility(command: ProtectedSavingsVisibilityCommand): Promise<void> {
-      const requestFingerprint = fingerprint({ userId: command.settings.userId, settingsId: command.settings.id, expectedVersion: command.settings.expectedVersion, protectedSavingsHidden: command.settings.protectedSavingsHidden });
+      const requestFingerprint = visibilityFingerprint(command.settings.userId, command.settings.id, command.settings.expectedVersion, command.settings.protectedSavingsHidden);
       await prisma.$transaction(async (tx) => {
-        const existing = await tx.outboxEvent.findUnique({ where: { idempotencyKey: command.outbox.idempotencyKey }, select: { userId: true, payload: true } });
-        if (assertIdempotency(existing, command.settings.userId, requestFingerprint)) return;
-        const update = await tx.userSettings.updateMany({
-          where: { id: command.settings.id, userId: command.settings.userId, version: command.settings.expectedVersion },
-          data: { protectedSavingsHidden: command.settings.protectedSavingsHidden, version: command.settings.nextVersion },
+        if (await preflightVisibilityIdempotency(tx, command.outbox.idempotencyKey, command.settings.userId, requestFingerprint)) return;
+        await persistVisibility(tx, command, requestFingerprint);
+      });
+    },
+    async applyVisibilityRequest(request: ProtectedSavingsVisibilityRequest): Promise<void> {
+      const protectedSavingsHidden = request.visibility === "HIDDEN";
+      const requestFingerprint = visibilityFingerprint(request.userId, request.settingsId, request.expectedVersion, protectedSavingsHidden);
+      await prisma.$transaction(async (tx) => {
+        if (await preflightVisibilityIdempotency(tx, request.idempotencyKey, request.userId, requestFingerprint)) return;
+        const settings = await tx.userSettings.findUnique({ where: { userId: request.userId }, select: { id: true, userId: true, protectedSavingsHidden: true, version: true } });
+        if (settings === null) throw new RangeError("Settings are unavailable");
+        if (settings.id !== request.settingsId) throw new RangeError("Settings identity is stale");
+        const command = createProtectedSavingsVisibilityCommand({
+          userId: request.userId,
+          idempotencyKey: request.idempotencyKey,
+          expectedVersion: request.expectedVersion,
+          settings,
+          visibility: request.visibility,
         });
-        if (update.count !== 1) {
-          const settled = await tx.outboxEvent.findUnique({ where: { idempotencyKey: command.outbox.idempotencyKey }, select: { userId: true, payload: true } });
-          if (assertIdempotency(settled, command.settings.userId, requestFingerprint)) return;
-          throw new RangeError("Settings version is stale");
-        }
-        await tx.auditLog.create({ data: { userId: command.audit.userId, entityType: command.audit.entityType, entityId: command.audit.entityId, action: command.audit.action, data: command.audit.data } });
-        await tx.outboxEvent.create({ data: { userId: command.outbox.userId, type: command.outbox.type, aggregateType: command.outbox.aggregateType, aggregateId: command.outbox.aggregateId, idempotencyKey: command.outbox.idempotencyKey, payload: { ...command.outbox.payload, fingerprint: requestFingerprint } } });
+        await persistVisibility(tx, command, requestFingerprint);
       });
     },
     async save(request: FullSettingsSaveRequest): Promise<void> {

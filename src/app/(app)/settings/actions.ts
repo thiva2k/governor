@@ -3,7 +3,6 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
-import { createProtectedSavingsVisibilityCommand } from "../../../lib/app/savings-goals/savings-goal-state-machine";
 import { parseImpulseCooldownPolicy } from "../../../lib/domain/impulse";
 import { createPolicyFailure, isSessionOwner, PolicyError, type SessionOwner } from "../../../lib/policy/owner-policy";
 import { authorizeSessionOwner } from "../../../lib/policy/server-action-auth";
@@ -17,7 +16,7 @@ const visibilitySchema = z.object({
 
 interface SettingsActionDeps {
   readonly authOwner?: () => Promise<unknown>;
-  readonly settings?: Pick<ReturnType<typeof createSettingsService>, "findForOwner" | "applyVisibility">;
+  readonly settings?: Pick<ReturnType<typeof createSettingsService>, "findForOwner"> & Partial<Pick<ReturnType<typeof createSettingsService>, "applyVisibilityRequest">>;
 }
 
 interface FullSettingsActionDeps {
@@ -44,20 +43,10 @@ export async function setProtectedSavingsVisibilityAction(formData: FormData, de
   const settings = deps.settings ?? createSettingsService();
   const current = await settings.findForOwner(ownerId);
   if (current === null) throw new PolicyError(createPolicyFailure(403, "FORBIDDEN", "settings are unavailable"));
-  let command: ReturnType<typeof createProtectedSavingsVisibilityCommand>;
+  const applyVisibilityRequest = settings.applyVisibilityRequest;
+  if (applyVisibilityRequest === undefined) throw new Error("settings visibility service is unavailable");
   try {
-    command = createProtectedSavingsVisibilityCommand({
-      userId: ownerId,
-      idempotencyKey: parsed.data.idempotencyKey,
-      expectedVersion: parsed.data.expectedVersion,
-      settings: { id: current.id, userId: ownerId, protectedSavingsHidden: current.protectedSavingsHidden, version: current.version },
-      visibility: parsed.data.visibility,
-    });
-  } catch {
-    invalidInput();
-  }
-  try {
-    await settings.applyVisibility(command);
+    await applyVisibilityRequest({ userId: ownerId, settingsId: current.id, visibility: parsed.data.visibility, expectedVersion: parsed.data.expectedVersion, idempotencyKey: parsed.data.idempotencyKey });
   } catch (error) {
     if (error instanceof RangeError) throw new PolicyError(createPolicyFailure(409, "VERSION_MISMATCH", "settings changed before this update"));
     throw error;
