@@ -58,6 +58,7 @@ describe("dashboard financial projection", () => {
     givenDashboardData({
       postings: [spendingPosting({ id: "salary", category: "Salary", amount: "1000.00" })],
       payday: {
+        state: "CONFIRMED",
         endDate: new Date("2026-09-25T00:00:00.000Z"),
         allocations: [{ id: "exit-fund", amount: money("200.00"), isReserved: true, isRepresented: false }],
       },
