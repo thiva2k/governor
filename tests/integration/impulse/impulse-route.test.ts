@@ -73,6 +73,7 @@ describe("impulse route contract", () => {
     }, { ownerId: owner, policy, categoryIds: [category] });
 
     expect(command.impulse.operation).toBe("CREATE");
+    if (command.impulse.operation !== "CREATE") throw new Error("create command must emit a create descriptor");
     expect(command.impulse.state).toBe("PENDING");
     expect(command.impulse.decisionExpiresAt).toBe("2026-08-29T11:00:00.000Z");
 
