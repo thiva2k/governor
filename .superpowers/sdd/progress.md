@@ -123,3 +123,11 @@ Plan: `docs/superpowers/plans/2026-08-28-governor-mvp.md`
 - Gates passed: 177 unit tests on the Task 14 branch, 12 focused bank-contract tests, relevant integration suites, typecheck, Prisma validation/diff, lint with zero errors, and a fresh controller-owned unrestricted Next.js 16 webpack production build.
 - Bank boundary: ManualProvider remains the sole read-only provider; account/transaction snapshots are immutable and owner-scoped, sync emits normalized rows plus duplicate/conflict diagnostics without financial writes, and payment initiation remains an unavailable future-only port.
 - Task 16 feature screens and final whole-app/deployment gates are in progress.
+
+## 2026-08-30 Task 16 accepted
+
+- Implementation and correction work culminated in `b0d77f0` and the reviewed integration head `aeb9db9`; integrated into the MVP branch by merge `6e977cf`.
+- Independent Terra final review: APPROVED with no remaining blocker after workflow retries retained idempotency keys, successful submissions rotated them, and actionable allowlisted errors were surfaced without leaking raw server details.
+- Task-boundary gates passed: 196 unit tests, 14 component tests, 29 live PostgreSQL integration tests plus 1 intentional skip, all five migrations, seed twice, typecheck, Prisma validation/diff, lint with zero errors, and a fresh unrestricted Next.js 16 webpack production build.
+- Delivered screens and workflows: responsive control-room dashboard, transactions/add/CSV import, budgets and intervention, protected goals, payday, impulse control, recurring expenses, daily check-in, weekly review, accounts, editable settings, mobile navigation, and deployment documentation.
+- Final combined MVP gates, whole-product Sol audit, push, and Vercel deployment validation are next.
