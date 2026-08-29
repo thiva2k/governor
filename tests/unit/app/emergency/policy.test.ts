@@ -11,6 +11,13 @@ const ids = {
 const settings = { id: ids.settings, userId: ids.owner, emergencyThreshold: "100.00", emergencyMode: "OFF" as const, version: 3 };
 
 describe("emergency policy", () => {
+  it("does not resolve at equality and exposes recommendations for every effective state, including ON noops", () => {
+    const equalWarn = evaluateEmergencyPolicy({ userId: ids.owner, idempotencyKey: "equal-warn", settings: { ...settings, emergencyMode: "WARN", version: 4 }, availableBuffer: "100.00" });
+    expect(equalWarn).toMatchObject({ operation: "NOOP", settings: { state: "WARN" }, recommendations: [] });
+    const onNoop = evaluateEmergencyPolicy({ userId: ids.owner, idempotencyKey: "on-noop", settings: { ...settings, emergencyMode: "ON", version: 5 }, availableBuffer: "99.99" });
+    expect(onNoop).toMatchObject({ operation: "NOOP", settings: { state: "ON" }, recommendations: ["Bills", "Transport", "Food", "Emergency reserve"] });
+    expect(evaluateEmergencyPolicy({ userId: ids.owner, idempotencyKey: "above", settings: { ...settings, emergencyMode: "ON", version: 5 }, availableBuffer: "100.01" }).settings).toMatchObject({ nextState: "RESOLVED" });
+  });
   it("applies exact threshold semantics, versioned WARN/ON/RESOLVED CAS, deterministic noops, and full audit/outbox descriptors", () => {
     const warn = evaluateEmergencyPolicy({ userId: ids.owner, idempotencyKey: "emergency:warn:3", settings, availableBuffer: "99.99" });
     expect(warn).toMatchObject({

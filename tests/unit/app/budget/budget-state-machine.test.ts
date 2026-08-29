@@ -21,6 +21,24 @@ const snapshot = {
 };
 
 describe("budget state machine", () => {
+  it("accepts an untrusted identity request separately from its trusted owner-scoped snapshot and derives signed refund effects", () => {
+    const request = { userId: ids.owner, budgetId: ids.budget, requestedCategoryId: ids.category };
+    const trustedSnapshot = {
+      budget: snapshot.budget,
+      period: snapshot.period,
+      postings: [
+        { id: "expense-credit", userId: ids.owner, categoryId: ids.category, effectiveDate: "2026-08-02", amount: "80.00", direction: "CREDIT", status: "CLEARED", reversed: false, transactionState: "POSTED", transactionKind: "EXPENSE" },
+        { id: "refund-debit", userId: ids.owner, categoryId: ids.category, effectiveDate: "2026-08-03", amount: "20.00", direction: "DEBIT", status: "CLEARED", reversed: false, transactionState: "POSTED", transactionKind: "EXPENSE" },
+        { id: "other-category", userId: ids.owner, categoryId: ids.otherCategory, effectiveDate: "2026-08-03", amount: "99.00", direction: "CREDIT", status: "CLEARED", reversed: false, transactionState: "POSTED", transactionKind: "EXPENSE" },
+      ],
+    };
+    expect(calculateBudgetSummary(request, trustedSnapshot)).toEqual({ spent: "60.00", remaining: "40.00", overage: "0.00", percentage: "60.00" });
+    expect(() => calculateBudgetSummary({ ...request, budgetId: ids.otherOwner }, trustedSnapshot)).toThrow("budget");
+    expect(() => calculateBudgetSummary({ ...request, requestedCategoryId: ids.otherCategory }, trustedSnapshot)).toThrow("category");
+    expect(() => calculateBudgetSummary(request, { ...trustedSnapshot, period: { ...snapshot.period, budgetId: ids.otherOwner } })).toThrow("period");
+    expect(() => calculateBudgetSummary(request, { ...trustedSnapshot, postings: [{ ...trustedSnapshot.postings[0], amount: "-1.00" }] })).toThrow();
+  });
+
   it("derives exact category spending only from cleared, posted, non-reversed expense postings and preserves negative remaining without safe-to-spend encumbrance", () => {
     const summary = calculateBudgetSummary({
       ...snapshot,

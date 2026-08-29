@@ -42,6 +42,39 @@ const generated = {
 };
 
 describe("recurring occurrences", () => {
+  it("requires positive incremental payment amounts and CASes the resulting paid total, state, and posting plan", () => {
+    const open = { ...generated, state: "OPEN" as const, amountPaid: "30.00" };
+    const partial = createRecurringTransitionCommand({ userId: ids.owner, idempotencyKey: "rent:partial:4", occurrence: open, expense, expectedVersion: 4, event: "record_partial", paymentAmount: "20.00" });
+    expect(partial).toMatchObject({
+      occurrence: { expectedState: "OPEN", nextState: "PARTIAL", amountPaid: "50.00", residual: "50.00", expectedVersion: 4, nextVersion: 5 },
+      posting: { operation: "CREATE", amount: "20.00", recurringOccurrenceId: ids.occurrence },
+    });
+    const paid = createRecurringTransitionCommand({ userId: ids.owner, idempotencyKey: "rent:paid:4", occurrence: open, expense, expectedVersion: 4, event: "record_paid", paymentAmount: "70.00" });
+    expect(paid.occurrence).toMatchObject({ nextState: "PAID", amountPaid: "100.00", residual: "0.00" });
+    for (const invalid of [
+      { event: "record_partial", paymentAmount: "0.00" },
+      { event: "record_partial", paymentAmount: "70.00" },
+      { event: "record_paid", paymentAmount: "20.00" },
+      { event: "record_paid", paymentAmount: "70.01" },
+    ] as const) expect(() => createRecurringTransitionCommand({ userId: ids.owner, idempotencyKey: `rent:bad:${invalid.event}:${invalid.paymentAmount}`, occurrence: open, expense, expectedVersion: 4, ...invalid })).toThrow();
+  });
+
+  it("requires an owner-scoped occurrence snapshot and caller occurrence ID for one-off dedupe and last-day-only rollover", () => {
+    const generation = {
+      userId: ids.owner,
+      idempotencyKey: "rent:2028-02",
+      occurrenceId: ids.nextOccurrence,
+      localMonth: "2028-02-01",
+      snapshot: { expense, existingOccurrenceCount: 0, existingOccurrenceDueDates: [] },
+    };
+    const command = createMonthlyGenerationCommand(generation);
+    expect(command).toMatchObject({ occurrence: { id: ids.nextOccurrence }, audit: { entityId: ids.nextOccurrence }, outbox: { aggregateId: ids.nextOccurrence } });
+    expect(createMonthlyGenerationCommand({ ...generation, snapshot: { expense: { ...expense, isOneOff: true }, existingOccurrenceCount: 1, existingOccurrenceDueDates: ["2028-01-31"] } })).toEqual({ operation: "NOOP", reason: "one_off_already_generated" });
+    expect(createMonthlyGenerationCommand({ ...generation, snapshot: { expense, existingOccurrenceCount: 1, existingOccurrenceDueDates: ["2028-02-29"] } })).toEqual({ operation: "NOOP", reason: "occurrence_exists" });
+    for (const localDate of ["2028-02-01", "2028-02-28"]) expect(() => createMonthEndRecurringCommand({ userId: ids.owner, idempotencyKey: `rent:not-end:${localDate}`, localDate, expense, occurrence: generated, nextOccurrenceId: ids.nextOccurrence })).toThrow("last");
+    expect(() => createMonthlyGenerationCommand({ ...generation, occurrenceId: "not-a-uuid" })).toThrow();
+  });
+
   it("enforces the complete versioned lifecycle, terminal guards, exact residuals, and declarative financial corrections", () => {
     const cases = [
       ["PLANNED", "generate", "GENERATED"],
