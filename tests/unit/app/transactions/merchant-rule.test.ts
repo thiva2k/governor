@@ -36,7 +36,7 @@ describe("merchant rule categorization", () => {
       { id: ids.ruleA, userId: ids.owner, categoryId: ids.foodDelivery, categoryUserId: ids.owner, matchType: "EXACT" as const, pattern: "Uber Eats", priority: 9, isEnabled: true, createdAt: "2026-12-01T00:00:00.000Z" },
     ];
 
-    expect(categorizeMerchant({ userId: ids.owner, merchant: "Über Eats", rules: rules.toReversed(), categoryKeys })).toEqual({
+    expect(categorizeMerchant({ userId: ids.owner, merchant: "Über Eats", rules: [...rules].reverse(), categoryKeys })).toEqual({
       ruleId: ids.ruleA,
       categoryId: ids.foodDelivery,
       matchType: "EXACT",
@@ -48,7 +48,7 @@ describe("merchant rule categorization", () => {
       { ...rules[1], id: ids.ruleA, priority: 1, createdAt: "2026-03-01T00:00:00.000Z" },
       { ...rules[1], id: ids.ruleB, priority: 1, createdAt: "2026-01-01T00:00:00.000Z" },
     ];
-    expect(categorizeMerchant({ userId: ids.owner, merchant: "Uber trip", rules: sameType.toReversed(), categoryKeys })?.ruleId).toBe(ids.ruleB);
+    expect(categorizeMerchant({ userId: ids.owner, merchant: "Uber trip", rules: [...sameType].reverse(), categoryKeys })?.ruleId).toBe(ids.ruleB);
   });
 
   it("accepts only enabled owner-scoped rule/category snapshots and supports explicit uncategorized rules", () => {

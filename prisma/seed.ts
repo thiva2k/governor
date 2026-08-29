@@ -20,6 +20,18 @@ const categories = [
   ["chatgpt", "ChatGPT", "DISCRETIONARY", "7000.00"],
   ["uber-one", "Uber One", "DISCRETIONARY", "599.00"],
   ["food-aunt", "Food/aunt", "ESSENTIAL", "10000.00"],
+  ["subscriptions", "Subscriptions", "DISCRETIONARY", "10000.00"],
+] as const;
+
+const defaultMerchantRules = [
+  { id: "300", categoryId: "101", pattern: "Uber Eats", priority: 0 },
+  { id: "301", categoryId: "100", pattern: "Uber", priority: 1 },
+  { id: "302", categoryId: "107", pattern: "Uber One", priority: 2 },
+  { id: "303", categoryId: "107", pattern: "Apple", priority: 3 },
+  { id: "304", categoryId: "107", pattern: "iCloud", priority: 4 },
+  { id: "305", categoryId: "107", pattern: "OpenAI", priority: 5 },
+  { id: "306", categoryId: "107", pattern: "ChatGPT", priority: 6 },
+  { id: "307", categoryId: "107", pattern: "Truecaller", priority: 7 },
 ] as const;
 
 const uuid = (suffix: string) => `00000000-0000-4000-8000-${suffix.padStart(12, "0")}`;
@@ -60,7 +72,13 @@ async function main() {
       const categoryId = uuid(String(100 + index));
       await prisma.category.upsert({ where: { id: categoryId }, update: {}, create: { id: categoryId, userId: ids.user, name, kind } });
       await prisma.budget.upsert({ where: { userId_categoryId: { userId: ids.user, categoryId } }, update: {}, create: { id: uuid(String(200 + index)), userId: ids.user, categoryId, name: `${name} default`, limitAmount } });
-      await prisma.merchantRule.upsert({ where: { id: uuid(String(300 + index)) }, update: {}, create: { id: uuid(String(300 + index)), userId: ids.user, categoryId, matchType: "CONTAINS", pattern: key.replaceAll("-", " "), priority: index } });
+    }
+    for (const rule of defaultMerchantRules) {
+      await prisma.merchantRule.upsert({
+        where: { id: uuid(rule.id) },
+        update: {},
+        create: { id: uuid(rule.id), userId: ids.user, categoryId: uuid(rule.categoryId), matchType: "CONTAINS", pattern: rule.pattern, priority: rule.priority },
+      });
     }
     await prisma.recurringExpense.upsert({ where: { id: uuid("400") }, update: {}, create: { id: uuid("400"), userId: ids.user, name: "Koko final", amount: "2700.00", priority: "IMPORTANT", dueDay: 28, isEnabled: false, isOneOff: true } });
     await prisma.recurringExpense.upsert({ where: { id: uuid("401") }, update: {}, create: { id: uuid("401"), userId: ids.user, name: "Aunt obligation", amount: "5000.00", priority: "IMPORTANT", dueDay: 15 } });
