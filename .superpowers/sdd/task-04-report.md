@@ -156,3 +156,28 @@ reported compile/type/auth failure; it needs confirmation outside this sandbox.
 
 `9c9233f7d8e5fc674c7a8e4d5fce78d5a0caa566` — `fix(auth): harden OAuth
 boundary`, authored by `thiva2k <178917250+thiva2k@users.noreply.github.com>`.
+
+## Root proxy matcher test follow-up
+
+- Added behavioral coverage in `tests/unit/auth/proxy.test.ts` for the exported
+  root `proxy.ts` `config`. It calls the local Next 16.3.3 experimental testing
+  utility `unstable_doesMiddlewareMatch` from
+  `next/experimental/testing/server`: that is the actual package export in this
+  installed version. The local and Context7 Next 16 docs describe the same
+  proxy-matcher behavior under the newer name `unstable_doesProxyMatch`.
+- Cases cover exact Auth endpoints (`/api/auth` and
+  `/api/auth/callback/github`), similarly prefixed protected APIs
+  (`/api/authentication`, `/api/authz/roles`), protected UI/API candidates,
+  and Next/public static assets.
+- Sensitivity RED: temporarily restoring the former broad `api/auth` matcher
+  made the matcher test fail exactly for `/api/authentication` and
+  `/api/authz/roles`; the exact `api/auth(?:/|$)` matcher was restored before
+  commit.
+- GREEN: `rtk pnpm test:unit tests/unit/auth/auth-route.test.ts
+  tests/unit/auth/proxy.test.ts` passed (2 files, 38 tests).
+- `rtk pnpm test:unit` passed (7 files, 58 tests); `rtk pnpm typecheck`
+  passed; `rtk pnpm lint` had 0 errors and only the existing 37 generated
+  Prisma warnings.
+- Matcher test commit: `2cbe8b78847c0d3c0f917f76de92c291ead0d9b8` —
+  `test(auth): cover root proxy matcher`, authored by `thiva2k
+  <178917250+thiva2k@users.noreply.github.com>`.
