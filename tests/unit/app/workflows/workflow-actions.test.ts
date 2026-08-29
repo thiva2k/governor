@@ -8,6 +8,8 @@ vi.mock("../../../../src/lib/policy/server-action-auth.ts", () => ({
 import {
   confirmPaydayAllocationsAction,
   createImpulseAction,
+  editPaydayAllocationsAction,
+  advancePaydayCycleAction,
   proposePaydayAction,
   recordRecurringOccurrenceAction,
   submitDailyCheckinAction,
@@ -38,7 +40,7 @@ describe("Task 16 financial workflow actions", () => {
 
     await expect(
       updateBudgetLimitAction(
-        formData({ budgetId: ids.budget, limitAmount: "2500.00", idempotencyKey: "budget-limit-1" }),
+        formData({ budgetId: ids.budget, limitAmount: "2500.00", expectedVersion: "0", idempotencyKey: "budget-limit-1" }),
         { authOwner: async () => null, workflows },
       ),
     ).rejects.toMatchObject({ status: 401, code: "UNAUTHENTICATED" });
@@ -77,6 +79,9 @@ describe("Task 16 financial workflow actions", () => {
     const workflows = {
       proposePayday: vi.fn().mockResolvedValue("APPLIED"),
       confirmPaydayAllocations: vi.fn().mockResolvedValue("APPLIED"),
+      editPaydayAllocations: vi.fn().mockResolvedValue("APPLIED"),
+      advancePaydayCycle: vi.fn().mockResolvedValue("APPLIED"),
+      updateBudgetLimit: vi.fn().mockResolvedValue("APPLIED"),
       submitDailyCheckin: vi.fn().mockResolvedValue("IDEMPOTENT"),
     };
     const deps = { authOwner: async () => owner, workflows, revalidate: vi.fn() };
@@ -86,7 +91,19 @@ describe("Task 16 financial workflow actions", () => {
       deps,
     );
     await confirmPaydayAllocationsAction(
-      formData({ cycleId: ids.cycle, expectedVersion: "2", allocationName: "Rent", allocationAmount: "30000.00", isReserved: "true", idempotencyKey: "payday-confirm-1" }),
+      formData({ cycleId: ids.cycle, expectedVersion: "2", idempotencyKey: "payday-confirm-1" }),
+      deps,
+    );
+    await editPaydayAllocationsAction(
+      formData({ cycleId: ids.cycle, expectedVersion: "2", allocationCount: "2", "allocationName:0": "Rent", "allocationAmount:0": "30000.00", "allocationReserved:0": "true", "allocationName:1": "Food", "allocationAmount:1": "10000.00", "allocationReserved:1": "false", idempotencyKey: "payday-edit-1" }),
+      deps,
+    );
+    await advancePaydayCycleAction(
+      formData({ cycleId: ids.cycle, expectedVersion: "3", event: "allocation_posted", idempotencyKey: "payday-posted-1" }),
+      deps,
+    );
+    await updateBudgetLimitAction(
+      formData({ budgetId: ids.budget, limitAmount: "2500.00", expectedVersion: "7", idempotencyKey: "budget-limit-7" }),
       deps,
     );
     await submitDailyCheckinAction(
@@ -95,7 +112,10 @@ describe("Task 16 financial workflow actions", () => {
     );
 
     expect(workflows.proposePayday).toHaveBeenCalledWith(expect.objectContaining({ userId: owner, idempotencyKey: "payday-proposal-1" }));
-    expect(workflows.confirmPaydayAllocations).toHaveBeenCalledWith(expect.objectContaining({ userId: owner, idempotencyKey: "payday-confirm-1", allocations: [expect.objectContaining({ name: "Rent", amount: "30000.00", isReserved: true })] }));
+    expect(workflows.confirmPaydayAllocations).toHaveBeenCalledWith(expect.objectContaining({ userId: owner, idempotencyKey: "payday-confirm-1", cycleId: ids.cycle, expectedVersion: 2 }));
+    expect(workflows.editPaydayAllocations).toHaveBeenCalledWith(expect.objectContaining({ userId: owner, idempotencyKey: "payday-edit-1", cycleId: ids.cycle, expectedVersion: 2, allocations: [expect.objectContaining({ name: "Rent", amount: "30000.00", isReserved: true }), expect.objectContaining({ name: "Food", amount: "10000.00", isReserved: false })] }));
+    expect(workflows.advancePaydayCycle).toHaveBeenCalledWith({ userId: owner, cycleId: ids.cycle, expectedVersion: 3, event: "allocation_posted", idempotencyKey: "payday-posted-1" });
+    expect(workflows.updateBudgetLimit).toHaveBeenCalledWith({ userId: owner, budgetId: ids.budget, limitAmount: "2500.00", expectedVersion: 7, idempotencyKey: "budget-limit-7" });
     expect(workflows.submitDailyCheckin).toHaveBeenCalledWith(expect.objectContaining({ userId: owner, idempotencyKey: "checkin-idempotent", followedPlan: false, reason: "UNEXPECTED_EXPENSE" }));
   });
 
@@ -107,7 +127,7 @@ describe("Task 16 financial workflow actions", () => {
     };
     const service = createWorkflowMutationService({ $transaction: async (callback: (value: typeof tx) => unknown) => callback(tx) } as never);
 
-    await expect(service.updateBudgetLimit({ userId: owner, budgetId: ids.budget, limitAmount: "2500.00", idempotencyKey: "budget-limit-duplicate" })).resolves.toBe("IDEMPOTENT");
+    await expect(service.updateBudgetLimit({ userId: owner, budgetId: ids.budget, limitAmount: "2500.00", expectedVersion: 0, idempotencyKey: "budget-limit-duplicate" })).resolves.toBe("IDEMPOTENT");
     expect(tx.budget.updateMany).not.toHaveBeenCalled();
     expect(tx.auditLog.create).not.toHaveBeenCalled();
   });

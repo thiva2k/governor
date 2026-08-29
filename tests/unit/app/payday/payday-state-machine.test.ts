@@ -99,6 +99,19 @@ describe("payday state machine", () => {
     expect(JSON.stringify(command)).not.toMatch(/payment|transfer/i);
   });
 
+  it("builds versioned allocation edits and non-payment lifecycle transitions", () => {
+    const edit = createPaydayWriteCommand({ userId: ids.owner, idempotencyKey: "payday-edit-2026-08-29", cycle: proposedCycle, event: "allocation_edit" as const, expectedVersion: 4, allocations: confirmationAllocations });
+    expect(edit).toMatchObject({
+      cycle: { expectedState: "PROPOSED", nextState: "PROPOSED", expectedVersion: 4, nextVersion: 5 },
+      audit: { action: "payday.allocation_edited" },
+      outbox: { type: "payday.allocation_edited", expectedState: "PROPOSED" },
+    });
+
+    const posted = createPaydayWriteCommand({ userId: ids.owner, idempotencyKey: "payday-posted-2026-08-29", cycle: { ...proposedCycle, state: "CONFIRMED" as const, version: 5 }, event: "allocation_posted" as const, expectedVersion: 5, allocations: [] });
+    expect(posted).toMatchObject({ cycle: { expectedState: "CONFIRMED", nextState: "ALLOCATED", nextVersion: 6 }, audit: { action: "payday.allocation_posted" }, outbox: { type: "payday.allocation_posted", expectedState: "CONFIRMED" } });
+    expect(JSON.stringify({ edit, posted })).not.toMatch(/bank|payment|transfer/i);
+  });
+
   it("rejects malformed commands, dates, owner mismatches, and stale confirmation snapshots", () => {
     const input = { userId: ids.owner, idempotencyKey: "payday-confirm-2", cycle: proposedCycle, event: "allocate_confirm" as const, expectedVersion: 4, allocations: confirmationAllocations };
     expect(() => createPaydayWriteCommand({ ...input, userId: ids.otherOwner, cycle: { ...proposedCycle, userId: ids.owner } })).toThrow("owner");
