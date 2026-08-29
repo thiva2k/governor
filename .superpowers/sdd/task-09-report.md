@@ -26,6 +26,24 @@ author and committer.
   generated Prisma client files; no lint errors.
 - `pnpm prisma validate`: passed.
 
+## Terra correction pass
+
+- RED regression contract: `53451bf` (three unit suites plus
+  `tests/integration/recurring-budget.test.ts`).
+- Equality-recovery expectation update: `8f3fee6`.
+- GREEN invariant fix: `b0d4973`.
+- Focused GREEN: 3 files / 12 tests passed.
+- Focused integration descriptor contract:
+  `pnpm exec vitest run tests/integration/recurring-budget.test.ts --config vitest.integration.config.ts`
+  passed (1 test).
+- Full unit refresh: 17 files / 121 tests passed.
+
+The correction adds incremental recurring-payment CAS descriptors, trusted
+occurrence generation snapshots and caller IDs, leap-safe month-end guards,
+signed CREDIT/DEBIT budget effects from a separate untrusted request plus
+trusted snapshot, and strict emergency equality/noop recommendations. No
+schema columns were added.
+
 ## Build concern
 
 The required explicit Webpack build was run as
