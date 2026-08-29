@@ -13,14 +13,25 @@ path is the source of truth, so no duplicate suite exists.
   accepted monetary commands are positive, exact `DECIMAL(14,2)` strings.
 - The versioned payday matrix is explicit, terminal `CLOSED` rejects all events, and
   proposed allocation edits are the only same-state transition. Confirmation emits an
-  owner-scoped cycle CAS, allocation upsert descriptors, audit event, and uniquely
-  idempotent outbox descriptor. It contains no bank transfer or payment action.
+  owner-scoped cycle CAS, create-only allocation descriptors, executable audit fields,
+  and a uniquely idempotent outbox descriptor. It contains no bank transfer or payment
+  action.
+- Confirmation allocations deliberately align with `PaydayAllocation`: they have no
+  allocation version and are `CREATE` only. Their parent cycle comes from the
+  authenticated cycle snapshot; the command cannot provide a parent, representation
+  state, or an update/overwrite descriptor.
 - Reserved allocations are encumbrances only from confirmation until represented;
   flexible allocations are excluded. Commands are deterministic for the same input.
 - Editable ordered milestone records drive the exact milestone lifecycle. Only the
   first unfinished milestone advances; reaching a target awaits manual UTC review.
-  Manual review atomically unlocks it and exposes the next milestone, or completes the
-  final active goal. Balance decreases cannot regress existing milestone state.
+  Manual review consumes an untrusted, small command separately from a trusted,
+  owner-scoped DAL aggregate snapshot. That snapshot supplies the full ordered
+  milestones, their authoritative count, membership, current versions/states, and
+  current balance. It rejects truncated, forged, cross-goal, stale, or out-of-order
+  snapshots, so a submitted first milestone alone cannot complete a three-milestone
+  goal. Manual review atomically unlocks it and exposes the next milestone, or
+  completes the final active goal. Balance decreases cannot regress existing milestone
+  state.
 - Protected-savings HIDDEN/VISIBLE is an owner-scoped, versioned `UserSettings` CAS
   descriptor and is isolated from financial calculations.
 
@@ -33,12 +44,16 @@ path is the source of truth, so no duplicate suite exists.
 - GREEN commit: `fc6bbc7d94d6151c95490cb7920e35fec2452dce`
   (`feat(payday): add allocation and milestone workflows`).
 - Both commits use author and committer `thiva2k <178917250+thiva2k@users.noreply.github.com>`.
+- Correction-cycle RED commit: `dc5303becf849b895e064435ca09220e99f3b385`
+  (`test(payday): cover persistence-boundary regressions`).
+- Correction-cycle GREEN commit: `197727123d65641f89478da1c0a03576f98dbc06`
+  (`fix(payday): scope persistence-ready write plans`).
 
 ## Verification
 
 | Check | Result |
 | --- | --- |
-| Focused Task 08 unit tests | Pass — 11 tests |
+| Focused Task 08 unit tests | Pass — 11 tests (including persistence-boundary regressions) |
 | Full unit suite | Pass — 14 files, 109 tests |
 | `pnpm typecheck` | Pass |
 | `pnpm lint` | Pass with 0 errors; 37 pre-existing generated-Prisma warnings |
