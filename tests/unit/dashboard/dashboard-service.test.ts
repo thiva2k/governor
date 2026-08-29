@@ -43,16 +43,17 @@ function givenDashboardData({
   prisma.paydayCycle.findFirst.mockResolvedValue(payday);
 }
 
-function spendingPosting({ id, category, amount }: { readonly id: string; readonly category: string; readonly amount: string }) {
+function spendingPosting({ id, category, amount, kind = "INCOME", direction = "DEBIT", status = "CLEARED", state = "POSTED" }: { readonly id: string; readonly category: string; readonly amount: string; readonly kind?: string; readonly direction?: string; readonly status?: string; readonly state?: string }) {
   return {
     id,
     accountId: "spending-account",
     account: { isSpendingAccount: true },
     amount: money(amount),
-    direction: "DEBIT",
-    status: "CLEARED",
+    direction,
+    status,
     effectiveDate: now,
-    transaction: { state: "POSTED", kind: "INCOME" },
+    transaction: { state, kind },
+    reversed: false,
     category: { name: category },
   };
 }
@@ -86,9 +87,10 @@ describe("dashboard financial projection", () => {
         { id: "nine", category: { name: "Nine" }, limitAmount: money("10.00") },
       ],
       postings: [
-        spendingPosting({ id: "zebra-spend", category: "Zebra", amount: "20.00" }),
-        spendingPosting({ id: "alpha-spend", category: "Alpha", amount: "20.00" }),
-        spendingPosting({ id: "nine-spend", category: "Nine", amount: "19.00" }),
+        spendingPosting({ id: "zebra-spend", category: "Zebra", amount: "20.00", kind: "EXPENSE", direction: "CREDIT" }),
+        spendingPosting({ id: "alpha-spend", category: "Alpha", amount: "20.00", kind: "EXPENSE", direction: "CREDIT" }),
+        spendingPosting({ id: "nine-spend", category: "Nine", amount: "19.00", kind: "EXPENSE", direction: "CREDIT" }),
+        spendingPosting({ id: "salary", category: "Salary", amount: "1000.00", kind: "INCOME", direction: "DEBIT" }),
       ],
     });
 
@@ -103,7 +105,7 @@ describe("dashboard financial projection", () => {
   it("serializes exact dashboard budget pace, today's spend, and visible Exit Fund target", async () => {
     givenDashboardData({
       budgets: [{ id: "food", category: { name: "Food Delivery" }, limitAmount: money("10000.00") }],
-      postings: [spendingPosting({ id: "food-spend", category: "Food Delivery", amount: "6500.00" })],
+      postings: [spendingPosting({ id: "food-spend", category: "Food Delivery", amount: "6500.00", kind: "EXPENSE", direction: "CREDIT" })],
       goal: { name: "Exit Fund", currentAmount: money("65000.00"), targetAmount: money("100000.00"), milestones: [{ amount: money("100000.00") }] },
     });
 
@@ -117,6 +119,23 @@ describe("dashboard financial projection", () => {
         exitFund: { currentAmount: "65000.00", targetAmount: "100000.00", progress: "65.00" },
       },
     });
+  });
+
+  it("counts only cleared posted expense credits on the spending account for budgets and today spent", async () => {
+    givenDashboardData({
+      budgets: [{ id: "food", category: { name: "Food Delivery" }, limitAmount: money("10000.00") }],
+      postings: [
+        spendingPosting({ id: "expense", category: "Food Delivery", amount: "6500.00", kind: "EXPENSE", direction: "CREDIT" }),
+        spendingPosting({ id: "income", category: "Salary", amount: "80000.00", kind: "INCOME", direction: "DEBIT" }),
+        spendingPosting({ id: "transfer", category: "Transfer", amount: "2000.00", kind: "TRANSFER", direction: "CREDIT" }),
+        spendingPosting({ id: "pending", category: "Food Delivery", amount: "300.00", kind: "EXPENSE", direction: "CREDIT", status: "PENDING" }),
+        spendingPosting({ id: "voided", category: "Food Delivery", amount: "400.00", kind: "EXPENSE", direction: "CREDIT", state: "VOIDED" }),
+      ],
+    });
+
+    const result = await getDashboardViewModel("owner-1", now);
+
+    expect(result).toMatchObject({ kind: "ready", model: { todaySpent: "6500.00", budgets: [{ spentAmount: "6500.00" }] } });
   });
 
   it("omits every protected balance value when savings visibility is disabled", async () => {

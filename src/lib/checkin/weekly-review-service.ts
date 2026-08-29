@@ -34,8 +34,8 @@ export async function getWeeklyReviewViewModel(userId: string, now = new Date())
   const start = new Date(`${weekStart}T00:00:00.000Z`);
   const end = endOfWeek(weekStart);
   const [transactions, postings, impulses, checkins, budgets] = await Promise.all([
-    prisma.transaction.findMany({ where: { userId, state: "POSTED", effectiveDate: { gte: start, lt: end }, kind: { in: ["INCOME", "EXPENSE"] } }, select: { kind: true, amount: true } }),
-    prisma.transactionPosting.findMany({ where: { userId, status: "CLEARED", effectiveDate: { gte: start, lt: end }, direction: "DEBIT", account: { isSpendingAccount: true }, transaction: { state: "POSTED", kind: "EXPENSE" }, category: { isNot: null } }, include: { category: { select: { name: true } } } }),
+    prisma.transaction.findMany({ where: { userId, state: "POSTED", effectiveDate: { gte: start, lt: end }, kind: "INCOME" }, select: { kind: true, amount: true } }),
+    prisma.transactionPosting.findMany({ where: { userId, status: "CLEARED", reversed: false, effectiveDate: { gte: start, lt: end }, direction: "CREDIT", account: { isSpendingAccount: true }, transaction: { state: "POSTED", kind: "EXPENSE" } }, include: { category: { select: { name: true } } } }),
     prisma.impulsePurchase.findMany({ where: { userId, state: { in: ["SKIPPED", "EXPIRED"] }, decidedAt: { gte: start, lt: end } }, select: { amount: true } }),
     prisma.financialCheckin.count({ where: { userId, effectiveLocalDate: { gte: start, lt: end } } }),
     prisma.budget.findMany({ where: { userId, isArchived: false }, include: { category: { select: { name: true } } } }),
@@ -50,7 +50,7 @@ export async function getWeeklyReviewViewModel(userId: string, now = new Date())
   return buildWeeklyReview({
     weekStart,
     income: sum(transactions.filter((transaction) => transaction.kind === "INCOME")),
-    spent: sum(transactions.filter((transaction) => transaction.kind === "EXPENSE")),
+    spent: sum(postings),
     categoryTotals: [...categoryTotals.entries()].map(([name, amount]) => ({ name, amount, budgetLimit: budgetLimits.get(name) })),
     impulseAvoided: sum(impulses),
     checkins: { completed: checkins, planned: 7 },

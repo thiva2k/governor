@@ -72,6 +72,10 @@ describe("import service integration contract", () => {
     expect(command.batch).toMatchObject({ expectedState: "REVIEWING", expectedVersion: 4, nextState: "COMMITTED", nextVersion: 5 });
     expect(command.transactions).toHaveLength(2);
     expect(command.transactions.every((transaction) => transaction.header.idempotencyKey && transaction.postings.length === 2 && transaction.postings[0]?.amount === transaction.postings[1]?.amount && transaction.postings.some((posting) => posting.accountId === ids.account) && transaction.postings.some((posting) => posting.accountId === ids.counterAccount))).toBe(true);
+    expect(command.transactions.map((transaction) => ({ kind: transaction.header.operation === "CREATE" ? transaction.header.kind : null, spending: transaction.postings.find((posting) => posting.accountId === ids.account)?.direction, merchant: transaction.postings.find((posting) => posting.accountId === ids.account)?.merchant }))).toEqual([
+      { kind: "INCOME", spending: "DEBIT", merchant: "Market" },
+      { kind: "EXPENSE", spending: "CREDIT", merchant: "Shop" },
+    ]);
     expect(command.outbox).toMatchObject({ idempotencyKey: input.idempotencyKey, effectiveLocalDate: "2026-08-30" });
     expect(() => createImportCommitCommand({ ...command.input, selectedRowIds: [preview.rows[1]!.id] })).toThrow("importable");
     expect(() => createImportCommitCommand({ ...command.input, accounts: { target: { id: ids.account, userId: ids.owner }, counter: { id: ids.counterAccount, userId: "22222222-2222-4222-8222-222222222222" } } })).toThrow("owner");

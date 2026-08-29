@@ -24,9 +24,13 @@ try {
   assert.equal(accounts.find((account) => account.isSpendingAccount)?.currentBalance.toString(), "25345.88");
 
   const spendingLedger = await prisma.$queryRaw<Array<{ balance: string }>>`
-    SELECT SUM(CASE WHEN "kind" = 'INCOME' THEN "amount" ELSE -"amount" END)::text AS balance
-    FROM "Transaction"
-    WHERE "userId" = ${userId} AND "kind" IN ('INCOME', 'EXPENSE') AND "state" = 'POSTED'
+    SELECT SUM(CASE WHEN posting."direction" = 'DEBIT' THEN posting."amount" ELSE -posting."amount" END)::text AS balance
+    FROM "TransactionPosting" posting
+    JOIN "Transaction" transaction ON transaction."id" = posting."transactionId"
+    JOIN "FinancialAccount" account ON account."id" = posting."accountId"
+    WHERE posting."userId" = ${userId} AND account."isSpendingAccount" = true
+      AND posting."status" = 'CLEARED' AND posting."reversed" = false
+      AND transaction."state" = 'POSTED'
   `;
   assert.equal(spendingLedger[0]?.balance, "25345.88");
 

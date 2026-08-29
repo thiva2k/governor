@@ -41,19 +41,21 @@ export function createManualTransactionWriter(): ManualTransactionWriter {
       const merchant = boundedMerchant(request.merchant);
       const transactionId = stableUuid(`manual-transaction:${request.userId}:${request.idempotencyKey}`);
       const accountIds = [request.accountId, request.counterAccountId].filter((id): id is string => id !== undefined);
-      const accounts = await prisma.financialAccount.findMany({ where: { userId: request.userId, id: { in: accountIds } }, select: { id: true, userId: true } });
+      const accounts = await prisma.financialAccount.findMany({ where: { userId: request.userId, id: { in: accountIds } }, select: { id: true, userId: true, isSpendingAccount: true } });
       const source = accounts.find((account) => account.id === request.accountId);
       if (source === undefined) throw new RangeError("Source account is unavailable");
       const counter = request.kind === "TRANSFER"
         ? accounts.find((account) => account.id === request.counterAccountId)
-        : await prisma.financialAccount.findFirst({ where: { userId: request.userId, accountType: "OTHER" }, select: { id: true, userId: true } });
+        : await prisma.financialAccount.findFirst({ where: { userId: request.userId, accountType: "OTHER" }, select: { id: true, userId: true, isSpendingAccount: true } });
       if (counter === null || counter === undefined || counter.id === source.id) throw new RangeError("A distinct clearing or destination account is required");
       if (request.categoryId !== undefined) {
         const category = await prisma.category.findFirst({ where: { id: request.categoryId, userId: request.userId, isArchived: false }, select: { id: true } });
         if (category === null || request.kind !== "EXPENSE") throw new RangeError("Category is unavailable for this transaction");
       }
-      const debitAccountId = request.kind === "INCOME" ? counter.id : source.id;
-      const creditAccountId = request.kind === "INCOME" ? source.id : counter.id;
+      const spendingAccountId = source.isSpendingAccount ? source.id : counter.isSpendingAccount ? counter.id : source.id;
+      const spendingDirection = request.kind === "INCOME" || (request.kind === "TRANSFER" && spendingAccountId === counter.id) ? "DEBIT" as const : "CREDIT" as const;
+      const debitAccountId = spendingDirection === "DEBIT" ? spendingAccountId : spendingAccountId === source.id ? counter.id : source.id;
+      const creditAccountId = spendingDirection === "CREDIT" ? spendingAccountId : spendingAccountId === source.id ? counter.id : source.id;
       const command = createTransactionWriteCommand({
         userId: request.userId,
         idempotencyKey: request.idempotencyKey,
@@ -70,7 +72,7 @@ export function createManualTransactionWriter(): ManualTransactionWriter {
           return Object.freeze({ id: transactionId, duplicate: true });
         }
         await tx.transaction.create({ data: { id: transactionId, userId: request.userId, kind: request.kind, state: "POSTED", amount: request.amount, currency: "LKR", effectiveDate: new Date(`${request.effectiveDate}T00:00:00.000Z`), notes: request.notes, source: "MANUAL", idempotencyKey: request.idempotencyKey } });
-        await tx.transactionPosting.createMany({ data: command.postings.map((posting) => ({ id: posting.id, userId: request.userId, transactionId, accountId: posting.accountId, categoryId: request.kind === "EXPENSE" && posting.direction === "DEBIT" ? request.categoryId : undefined, amount: posting.amount, direction: posting.direction, status: posting.status, merchant, effectiveDate: new Date(`${request.effectiveDate}T00:00:00.000Z`), notes: request.notes, source: "MANUAL" })) });
+        await tx.transactionPosting.createMany({ data: command.postings.map((posting) => ({ id: posting.id, userId: request.userId, transactionId, accountId: posting.accountId, categoryId: request.kind === "EXPENSE" && posting.accountId === spendingAccountId ? request.categoryId : undefined, amount: posting.amount, direction: posting.direction, status: posting.status, merchant, effectiveDate: new Date(`${request.effectiveDate}T00:00:00.000Z`), notes: request.notes, source: "MANUAL" })) });
         await tx.auditLog.create({ data: { userId: request.userId, entityType: "Transaction", entityId: transactionId, action: command.audit.action, data: command.audit.payload } });
         await tx.outboxEvent.create({ data: { userId: request.userId, type: command.outbox.type, aggregateType: "Transaction", aggregateId: transactionId, idempotencyKey: command.outbox.idempotencyKey, payload: command.outbox.payload } });
         return Object.freeze({ id: transactionId, duplicate: false });

@@ -33,7 +33,7 @@ export async function getBudgetPageData(userId: string, now = new Date()) {
   const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
   const [budgets, postings] = await Promise.all([
     prisma.budget.findMany({ where: { userId, isArchived: false }, include: { category: { select: { name: true } } }, orderBy: { name: "asc" } }),
-    prisma.transactionPosting.findMany({ where: { userId, status: "CLEARED", direction: "DEBIT", effectiveDate: { gte: monthStart }, account: { isSpendingAccount: true }, transaction: { state: "POSTED" }, category: { isNot: null } }, include: { category: { select: { name: true } } } }),
+    prisma.transactionPosting.findMany({ where: { userId, status: "CLEARED", direction: "CREDIT", reversed: false, effectiveDate: { gte: monthStart }, account: { isSpendingAccount: true }, transaction: { state: "POSTED", kind: "EXPENSE" }, category: { isNot: null } }, include: { category: { select: { name: true } } } }),
   ]);
   const totals = new Map<string, string[]>();
   for (const posting of postings) {

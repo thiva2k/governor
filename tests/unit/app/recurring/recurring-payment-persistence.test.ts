@@ -73,8 +73,8 @@ describe("recurring payment persistence", () => {
     expect(tx.category.findFirst).toHaveBeenCalledWith({ where: { id: ids.category, userId: ids.owner, isArchived: false }, select: { id: true } });
     expect(tx.transaction.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ userId: ids.owner, kind: "EXPENSE", state: "POSTED", amount: paymentAmount, source: "SYSTEM" }) }));
     expect(tx.transactionPosting.createMany).toHaveBeenCalledWith({ data: expect.arrayContaining([
-      expect.objectContaining({ userId: ids.owner, accountId: ids.spending, categoryId: ids.category, recurringOccurrenceId: ids.occurrence, amount: paymentAmount, direction: "DEBIT", status: "CLEARED", recurring: true, source: "SYSTEM" }),
-      expect.objectContaining({ userId: ids.owner, accountId: ids.clearing, recurringOccurrenceId: ids.occurrence, amount: paymentAmount, direction: "CREDIT", status: "CLEARED", recurring: true, source: "SYSTEM" }),
+      expect.objectContaining({ userId: ids.owner, accountId: ids.spending, categoryId: ids.category, recurringOccurrenceId: ids.occurrence, amount: paymentAmount, direction: "CREDIT", status: "CLEARED", recurring: true, source: "SYSTEM" }),
+      expect.objectContaining({ userId: ids.owner, accountId: ids.clearing, recurringOccurrenceId: ids.occurrence, amount: paymentAmount, direction: "DEBIT", status: "CLEARED", recurring: true, source: "SYSTEM" }),
     ]) });
     expect(tx.auditLog.create).toHaveBeenCalledTimes(2);
     expect(tx.outboxEvent.create).toHaveBeenCalledTimes(2);
