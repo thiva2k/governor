@@ -37,6 +37,8 @@ describe("budget state machine", () => {
     expect(() => calculateBudgetSummary({ ...request, requestedCategoryId: ids.otherCategory }, trustedSnapshot)).toThrow("category");
     expect(() => calculateBudgetSummary(request, { ...trustedSnapshot, period: { ...snapshot.period, budgetId: ids.otherOwner } })).toThrow("period");
     expect(() => calculateBudgetSummary(request, { ...trustedSnapshot, postings: [{ ...trustedSnapshot.postings[0], amount: "-1.00" }] })).toThrow();
+    expect(() => calculateBudgetSummary({ userId: ids.owner, requestedCategoryId: ids.category, budget: snapshot.budget, period: snapshot.period, postings: [] })).toThrow();
+    expect(() => createBudgetStatusCommand({ userId: ids.owner, requestedCategoryId: ids.category, budget: snapshot.budget, period: snapshot.period, postings: [], idempotencyPrefix: "legacy", previousSpent: "0.00" })).toThrow();
   });
 
   it("derives exact category spending only from cleared, posted, non-reversed expense postings and preserves negative remaining without safe-to-spend encumbrance", () => {

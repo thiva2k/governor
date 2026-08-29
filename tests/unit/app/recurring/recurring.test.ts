@@ -47,8 +47,9 @@ describe("recurring occurrences", () => {
     const partial = createRecurringTransitionCommand({ userId: ids.owner, idempotencyKey: "rent:partial:4", occurrence: open, expense, expectedVersion: 4, event: "record_partial", paymentAmount: "20.00" });
     expect(partial).toMatchObject({
       occurrence: { expectedState: "OPEN", nextState: "PARTIAL", amountPaid: "50.00", residual: "50.00", expectedVersion: 4, nextVersion: 5 },
-      posting: { operation: "CREATE", amount: "20.00", recurringOccurrenceId: ids.occurrence },
+      paymentEffect: { amount: "20.00", recurringOccurrenceId: ids.occurrence },
     });
+    expect(JSON.stringify(partial)).not.toContain('"posting"');
     const paid = createRecurringTransitionCommand({ userId: ids.owner, idempotencyKey: "rent:paid:4", occurrence: open, expense, expectedVersion: 4, event: "record_paid", paymentAmount: "70.00" });
     expect(paid.occurrence).toMatchObject({ nextState: "PAID", amountPaid: "100.00", residual: "0.00" });
     for (const invalid of [
@@ -73,6 +74,7 @@ describe("recurring occurrences", () => {
     expect(createMonthlyGenerationCommand({ ...generation, snapshot: { expense, existingOccurrenceCount: 1, existingOccurrenceDueDates: ["2028-02-29"] } })).toEqual({ operation: "NOOP", reason: "occurrence_exists" });
     for (const localDate of ["2028-02-01", "2028-02-28"]) expect(() => createMonthEndRecurringCommand({ userId: ids.owner, idempotencyKey: `rent:not-end:${localDate}`, localDate, expense, occurrence: generated, nextOccurrenceId: ids.nextOccurrence })).toThrow("last");
     expect(() => createMonthlyGenerationCommand({ ...generation, occurrenceId: "not-a-uuid" })).toThrow();
+    expect(() => createMonthlyGenerationCommand({ userId: ids.owner, idempotencyKey: "legacy", localMonth: "2028-02-01", expense })).toThrow();
   });
 
   it("enforces the complete versioned lifecycle, terminal guards, exact residuals, and declarative financial corrections", () => {
