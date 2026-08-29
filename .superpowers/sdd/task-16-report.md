@@ -9,6 +9,7 @@
 - Final workflow RED/GREEN: `ce3dcc7` / `0c3e2db` for balanced recurring-payment ledger effects, budget CAS, Colombo recurring-date projection, and the complete payday allocation transition path.
 - Final import/settings RED/GREEN: `c30bed0` / `f2b8139` for submitted CSV commit CAS, atomic preview dedupe claims, executed replace/metadata-merge conflict descriptors, settings retry preflight, Colombo transaction dates, and the Prisma-aware Vercel build command.
 - Final action-retry RED/GREEN: `51ca120` / `9ca40da` for success-only client idempotency-key rotation and action-layer protected-visibility retry preflight.
+- Final Luna correction: `b0d77f0` surfaces bounded factual workflow errors in an accessible alert while retaining the retry key; successful operations still rotate the key.
 
 The final RED evidence from `c30bed0` is behavioral: a submitted CSV commit version was rejected as an unrecognized input rather than a stale CAS, and at `2026-08-29T20:00:00.000Z` the transaction form rendered the UTC date `2026-08-29` instead of Colombo's `2026-08-30`. The GREEN focused suite passes: import lifecycle contracts pass, the transaction-entry component passes, and typecheck/lint pass. Five new live-PostgreSQL effect tests are retained and skipped only because this worktree has no `DATABASE_URL`; no browser was downloaded.
 
@@ -56,7 +57,7 @@ All financial route pages declare `dynamic = "force-dynamic"` and use centralize
 | `pnpm typecheck` | Pass after final integration, no diagnostics. |
 | Focused correction suites | Pass across dashboard, workflow, import/settings/date, recurring-payment, payday, budget-CAS, and UI contracts. |
 | `pnpm test:unit` | Pass: 38 files, 196 tests. |
-| `pnpm test:components` | Pass: 9 files, 12 tests. |
+| `pnpm test:components` | Pass: 9 files, 14 tests. |
 | `pnpm test:integration` | Pass on a fresh disposable PostgreSQL database: 9 files, 29 passed, 1 intentional skip. |
 | `pnpm exec prisma validate` / `migrate diff` | Pass. Prisma generation required one approved shared-cache update; generated output remains ignored. |
 | `pnpm exec prisma migrate deploy` / `migrate status` / `db seed` twice | Pass on fresh disposable PostgreSQL: all five migrations current and both seed runs successful. The Vercel build command runs only generate/migrate/build; it never seeds. |
