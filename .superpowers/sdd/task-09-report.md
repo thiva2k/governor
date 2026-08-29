@@ -44,6 +44,18 @@ signed CREDIT/DEBIT budget effects from a separate untrusted request plus
 trusted snapshot, and strict emergency equality/noop recommendations. No
 schema columns were added.
 
+## Strict-boundary correction
+
+- RED: `d8bb70c` proves legacy one-argument budget commands and generation
+  inputs are rejected, and no pseudo-`posting` descriptor is returned.
+- Migrated Task09 tests plus the strict-above brief clarification: `5173923`.
+- GREEN: `1ea0dcb` removes every legacy overload and returns a non-persistence
+  `paymentEffect` handoff instead of an invalid posting shape.
+- Fresh focused unit: 3 files / 10 tests passed.
+- Fresh focused integration descriptor contract: 1 test passed.
+- Full unit: 17 files / 119 tests passed; typecheck, lint (existing generated
+  warnings only), and Prisma validation passed.
+
 ## Build concern
 
 The required explicit Webpack build was run as
