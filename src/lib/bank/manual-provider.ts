@@ -131,7 +131,11 @@ function parseAccount(input: unknown, ownerId: string): BankAccount {
   if (!isAccountType(type)) throw new TypeError("account type is unsupported");
   assertExactMoney(balance, "balance");
   assertCurrency(currency, "currency");
-  if (![isSpendingAccount, isSavingsAccount, isProtectedSavings].every((value) => typeof value === "boolean")) {
+  if (
+    typeof isSpendingAccount !== "boolean" ||
+    typeof isSavingsAccount !== "boolean" ||
+    typeof isProtectedSavings !== "boolean"
+  ) {
     throw new TypeError("account flags must be booleans");
   }
   if (syncStatus !== "MANUAL") throw new TypeError("manual account state must be MANUAL");
