@@ -86,7 +86,7 @@ describe("ManualProvider", () => {
     expect(accounts[0]).not.toHaveProperty("accountNumber");
     expect(Object.isFrozen(accounts)).toBe(true);
     expect(Object.isFrozen(accounts[0])).toBe(true);
-    expect(() => (accounts as Array<{ name: string }>).push({ name: "mutated" })).toThrow();
+    expect(() => Object.defineProperty(accounts, "1", { value: accounts[0] })).toThrow();
     await expect(provider.getAccounts(otherOwnerId)).rejects.toThrow("owner");
     await expect(provider.getBalance("55555555-5555-4555-8555-555555555555")).rejects.toThrow("account");
   });
@@ -126,6 +126,27 @@ describe("ManualProvider", () => {
     expect(invalid({ ...base, ownerId: otherOwnerId })).toThrow("owner");
     expect(invalid({ ...base, metadata: { accessToken: "secret" } })).toThrow("metadata");
     expect(invalid({ ...base, merchant: "", description: "" })).toThrow("content");
+
+    const invalidAccount = (account: Record<string, unknown>) => () => new ManualProvider({
+      ownerId,
+      accounts: [{
+        id: accountId,
+        ownerId,
+        name: "Daily spending",
+        bank: "Commercial Bank",
+        type: "SPENDING",
+        balance: "1000.00",
+        currency: "LKR",
+        isSpendingAccount: true,
+        isSavingsAccount: false,
+        isProtectedSavings: false,
+        syncStatus: "MANUAL",
+        ...account,
+      }],
+      transactions: [],
+      connections: [],
+    });
+    expect(invalidAccount({ isProtectedSavings: "false" })).toThrow("flags");
   });
 
   it("produces an owner-scoped versioned disconnect descriptor without deleting history", async () => {
