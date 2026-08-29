@@ -6,6 +6,7 @@
 - GREEN/control-room implementation: `5a08f10 feat(task16): add financial control room routes`.
 - Mutation correction RED/GREEN: `c44cef0` / `e080a0e` for transactions, CSV import, accounts, and full settings; `4b0290d` / `2d884cc` for budgets, impulse, goals, payday, recurring expenses, and check-ins.
 - Financial correction RED/GREEN: `53b174c` / `11e72a0` for reserved payday encumbrances and numeric budget-intervention ordering.
+- Final workflow RED/GREEN: `ce3dcc7` / `0c3e2db` for balanced recurring-payment ledger effects, budget CAS, Colombo recurring-date projection, and the complete payday allocation transition path.
 - Final import/settings RED/GREEN: `c30bed0` / `f2b8139` for submitted CSV commit CAS, atomic preview dedupe claims, executed replace/metadata-merge conflict descriptors, settings retry preflight, Colombo transaction dates, and the Prisma-aware Vercel build command.
 
 The final RED evidence from `c30bed0` is behavioral: a submitted CSV commit version was rejected as an unrecognized input rather than a stale CAS, and at `2026-08-29T20:00:00.000Z` the transaction form rendered the UTC date `2026-08-29` instead of Colombo's `2026-08-30`. The GREEN focused suite passes: import lifecycle contracts pass, the transaction-entry component passes, and typecheck/lint pass. Five new live-PostgreSQL effect tests are retained and skipped only because this worktree has no `DATABASE_URL`; no browser was downloaded.
@@ -20,8 +21,8 @@ The final RED evidence from `c30bed0` is behavioral: a submitted CSV commit vers
 | `/budgets` | `getBudgetPageData` + workflow mutation service | Monthly cleared-spending pace, Food Delivery priority, factual overage, and versioned budget-limit updates. |
 | `/impulse` | `getImpulsePageData` + workflow mutation service | Create with deterministic cooldown; versioned BUY/SKIP/EXTEND decisions and persisted audit/outbox state. |
 | `/goals` | `getGoalPageData` + workflow mutation service | Exit Fund/milestone visibility and explicit versioned milestone confirmation. |
-| `/payday` | `getPaydayPageData` + workflow mutation service | Salary proposal and explicit allocation confirmation; never initiates a bank payment or transfer. |
-| `/recurring` | `getRecurringPageData` + workflow mutation service | Owner-scoped obligations, exact 7/30 totals, versioned expense updates, and occurrence/payment state handling. |
+| `/payday` | `getPaydayPageData` + workflow mutation service | Multi-allocation proposal/edit, explicit confirmation, posted allocation and effective/active transitions; never initiates a bank payment or transfer. |
+| `/recurring` | `getRecurringPageData` + workflow mutation service | Owner-scoped obligations, Colombo-date 7/30 totals including actionable due/overdue rows, versioned expense updates, and paid/partial occurrence effects recorded as balanced ledger transactions. |
 | `/checkin` | `getCheckinPageData` + workflow mutation service | Asia/Colombo one-per-day YES/NO submission with conditional reason capture. |
 | `/weekly-review` | `getWeeklyReviewViewModel` | Exact owner-scoped totals and exactly three deterministic insights. |
 | `/accounts` | `getAccountsPageData` + account write service | Commercial/HNB-style semantics and owner-scoped create/update CAS; no credentials displayed or collected. |
@@ -48,17 +49,17 @@ All financial route pages declare `dynamic = "force-dynamic"` and use centralize
 
 ## Verification
 
-| Gate | Final-import worktree evidence |
+| Gate | Final combined controller evidence |
 | --- | --- |
-| `pnpm lint` | Pass after final-import GREEN. |
-| `pnpm typecheck` | Pass after final-import GREEN, no diagnostics. |
-| Focused import/settings/date suite | Pass: import contracts 4 passed; transaction-entry component 2 passed; the five new database effect cases are skipped without `DATABASE_URL`. |
-| `pnpm test:unit` | Pass in this worktree before the docs-only commit: 36 files, 188 tests. Controller combined-head re-run remains pending. |
-| `pnpm test:components` | Pass in this worktree before the docs-only commit: 9 files, 11 tests. Controller combined-head re-run remains pending. |
-| `pnpm test:integration` | Not green in this environment: the pre-existing Auth.js adapter guard requires `AUTH_TEST_DATABASE_URL`; Task16 effect tests require `DATABASE_URL`. Run the full suite against a disposable PostgreSQL database. |
-| `pnpm exec prisma validate` | Pass after final-import GREEN. Prisma generation required one approved shared-cache update and generated output remains ignored. |
-| `pnpm exec prisma migrate diff`, `migrate deploy`, `migrate status`, `db seed` | Controller re-run pending against a disposable PostgreSQL database. The Vercel build command runs only generate/migrate/build; it never seeds. |
-| `pnpm exec next build --webpack` | Local environment stopped before compilation because Next could not parse TypeScript's `--showConfig`; controller re-run pending. |
+| `pnpm lint` | Pass with zero findings after final integration. |
+| `pnpm typecheck` | Pass after final integration, no diagnostics. |
+| Focused correction suites | Pass across dashboard, workflow, import/settings/date, recurring-payment, payday, budget-CAS, and UI contracts. |
+| `pnpm test:unit` | Pass: 38 files, 194 tests. A single five-second timeout under four-way load passed focused and on the immediate full isolated rerun. |
+| `pnpm test:components` | Pass: 9 files, 11 tests. |
+| `pnpm test:integration` | Pass on a fresh disposable PostgreSQL database: 9 files, 29 passed, 1 intentional skip. |
+| `pnpm exec prisma validate` / `migrate diff` | Pass. Prisma generation required one approved shared-cache update; generated output remains ignored. |
+| `pnpm exec prisma migrate deploy` / `migrate status` / `db seed` twice | Pass on fresh disposable PostgreSQL: all five migrations current and both seed runs successful. The Vercel build command runs only generate/migrate/build; it never seeds. |
+| `pnpm exec next build --webpack` | Controller pass after final integration: compiled, typechecked, generated every required financial route, and collected traces. |
 | `pnpm build` | Local Turbopack is sandbox-blocked while binding a local port during CSS evaluation; controller/Vercel re-run pending. |
 | `pnpm test:e2e tests/e2e/features/task-flows.spec.ts` | Browser contract retained; run only with an already-installed compatible Playwright headless shell and test Auth.js values. No download attempted. |
 
@@ -67,4 +68,4 @@ All financial route pages declare `dynamic = "force-dynamic"` and use centralize
 1. Configure Vercel PostgreSQL, Auth.js/GitHub OAuth, QStash/push values, and production-only secrets. Register the exact production callback, choose a stable Preview callback domain or Auth.js redirect proxy, then deploy and run authenticated smoke tests. Do not seed automatically during deployment.
 2. Configure an already-installed Playwright headless-shell-compatible browser plus test Auth.js values if automated browser execution is required. No browser was downloaded during implementation.
 
-The verification table intentionally keeps controller re-runs pending: they need a disposable database and a build environment without the local sandbox restrictions recorded above. Those environment gates do not change the implemented route or form availability.
+The disposable PostgreSQL container and its test-only data were removed after the green controller run. Browser E2E and live Vercel/Auth.js smoke testing remain deployment-environment gates.
