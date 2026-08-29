@@ -51,6 +51,9 @@ try {
     ),
   );
   await assert.rejects(prisma.$executeRawUnsafe('UPDATE "Transaction" SET "version" = -1 WHERE "id" = \'00000000-0000-4000-8000-000000000600\''));
+  await assert.rejects(prisma.$executeRawUnsafe(
+    `INSERT INTO "FinancialCheckin" ("id", "userId", "effectiveLocalDate", "submittedAt") VALUES ('00000000-0000-4000-8000-000000009002', '${userId}', '2026-08-29', NOW())`,
+  ));
 
   await prisma.category.update({
     where: { id: foodDelivery.id },

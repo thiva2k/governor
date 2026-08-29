@@ -145,4 +145,9 @@ describe("Governor PostgreSQL schema contract", () => {
     expect(seed).toContain("upsert");
     expect(seed).toContain("PrismaPg");
   });
+
+  it("drops the temporary historical check-in answer default after backfill", () => {
+    const task12Migration = read("prisma/migrations/20260829_task12_impulse_checkin/migration.sql");
+    expect(task12Migration).toContain('ALTER COLUMN "followedPlan" DROP DEFAULT');
+  });
 });

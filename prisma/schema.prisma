@@ -100,6 +100,15 @@ enum ImpulseState {
   EXPIRED
 }
 
+enum CheckinReason {
+  UNEXPECTED_EXPENSE
+  IMPULSE_PURCHASE
+  TRANSPORT
+  FOOD
+  EMERGENCY
+  OTHER
+}
+
 enum SavingsGoalState {
   ACTIVE
   PAUSED
@@ -412,9 +421,11 @@ model ImpulsePurchase {
   userId         String       @db.Uuid
   categoryId     String?      @db.Uuid
   name           String
+  reason         String
   amount         Decimal      @db.Decimal(14, 2)
   state          ImpulseState @default(CREATED)
   dueAt          DateTime     @db.Timestamptz(3)
+  decisionExpiresAt DateTime? @db.Timestamptz(3)
   decidedAt      DateTime?    @db.Timestamptz(3)
   extensionCount Int          @default(0)
   version        Int          @default(0)
@@ -639,7 +650,10 @@ model FinancialCheckin {
   id                 String   @id @default(uuid()) @db.Uuid
   userId             String   @db.Uuid
   effectiveLocalDate DateTime @db.Date
+  followedPlan       Boolean
+  reason             CheckinReason?
   notes              String?
+  submittedAt        DateTime @db.Timestamptz(3)
   createdAt          DateTime @default(now()) @db.Timestamptz(3)
   user               User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
