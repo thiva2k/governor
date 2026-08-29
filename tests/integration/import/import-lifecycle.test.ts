@@ -1,10 +1,13 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import { PrismaPg } from "@prisma/adapter-pg";
 
+vi.mock("server-only", () => ({}));
+
 import { createImportPreview, createImportCommitCommand, persistImportRowWithDedupeClaim } from "../../../src/lib/app/import/import-service";
 import { createImportMapping } from "../../../src/lib/app/import/import-mapper";
+import { createImportWorkflow } from "../../../src/lib/import/import-workflow";
 import { PrismaClient } from "../../../src/generated/prisma/client";
 
 const ids = {
@@ -48,6 +51,7 @@ describe("import service integration contract", () => {
       batch: { id: ids.batch, userId: ids.owner, state: "REVIEWING", version: 4 },
       preview,
       selectedRowIds: [preview.rows[0]!.id, preview.rows[2]!.id],
+      expectedVersion: 4,
       idempotencyKey: input.idempotencyKey,
       occurredAt: "2026-08-29T10:00:00.000Z",
       accounts: { target: { id: ids.account, userId: ids.owner }, counter: { id: ids.counterAccount, userId: ids.owner } },
@@ -57,6 +61,7 @@ describe("import service integration contract", () => {
       batch: { id: ids.batch, userId: ids.owner, state: "REVIEWING", version: 4 },
       preview,
       selectedRowIds: [preview.rows[0]!.id, preview.rows[2]!.id],
+      expectedVersion: 4,
       idempotencyKey: input.idempotencyKey,
       occurredAt: "2026-08-29T10:00:00.000Z",
       accounts: { target: { id: ids.account, userId: ids.owner }, counter: { id: ids.counterAccount, userId: ids.owner } },
@@ -70,6 +75,22 @@ describe("import service integration contract", () => {
     expect(command.outbox).toMatchObject({ idempotencyKey: input.idempotencyKey, effectiveLocalDate: "2026-08-30" });
     expect(() => createImportCommitCommand({ ...command.input, selectedRowIds: [preview.rows[1]!.id] })).toThrow("importable");
     expect(() => createImportCommitCommand({ ...command.input, accounts: { target: { id: ids.account, userId: ids.owner }, counter: { id: ids.counterAccount, userId: "22222222-2222-4222-8222-222222222222" } } })).toThrow("owner");
+  });
+
+  it("binds the commit CAS descriptor to the submitted expected version before any persistence work", () => {
+    const preview = createImportPreview(input);
+    const request = {
+      userId: ids.owner,
+      batch: { id: ids.batch, userId: ids.owner, state: "REVIEWING" as const, version: 4 },
+      preview,
+      selectedRowIds: [preview.rows[0]!.id],
+      idempotencyKey: "import-version-bound",
+      occurredAt: "2026-08-29T10:00:00.000Z",
+      accounts: { target: { id: ids.account, userId: ids.owner }, counter: { id: ids.counterAccount, userId: ids.owner } },
+    };
+
+    expect(() => createImportCommitCommand({ ...request, expectedVersion: 3 })).toThrow("stale");
+    expect(createImportCommitCommand({ ...request, expectedVersion: 4 }).batch).toMatchObject({ expectedVersion: 4, nextVersion: 5 });
   });
 });
 
@@ -119,6 +140,106 @@ describeDatabase("PostgreSQL import lifecycle persistence", () => {
       await prisma.financialAccount.delete({ where: { id: account.id } });
       await prisma.financialAccount.delete({ where: { id: otherAccount.id } });
       await prisma.user.delete({ where: { id: otherUser.id } });
+      await prisma.user.delete({ where: { id: user.id } });
+      await prisma.$disconnect();
+    }
+  });
+});
+
+describeDatabase("Task 16 import workflow corrections", () => {
+  it("persists both concurrent same-fingerprint previews and leaves one reviewable conflict", async () => {
+    const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl! }) });
+    const suffix = crypto.randomUUID();
+    const user = await prisma.user.create({ data: { email: `task16-preview-${suffix}@example.test` } });
+    const account = await prisma.financialAccount.create({ data: { userId: user.id, name: "Task 16 preview account", accountType: "SPENDING" } });
+    const workflow = createImportWorkflow(prisma);
+    const request = {
+      userId: user.id,
+      accountId: account.id,
+      csv: "Date,Amount,Merchant,Description\n2026-08-29,25.00,Market,groceries",
+      mapping: { dateColumn: "Date", amountColumn: "Amount", merchantColumn: "Merchant", descriptionColumn: "Description" },
+    };
+    try {
+      const previews = await Promise.all([
+        workflow.preview({ ...request, idempotencyKey: `task16-preview-one-${suffix}` }),
+        workflow.preview({ ...request, idempotencyKey: `task16-preview-two-${suffix}` }),
+      ]);
+
+      const rows = await prisma.importRow.findMany({
+        where: { importBatchId: { in: previews.map((preview) => preview.batchId) } },
+        select: { state: true, fingerprint: true },
+      });
+      expect(rows).toHaveLength(2);
+      expect(rows.map((row) => row.state).sort()).toEqual(["CONFLICT", "PARSED"]);
+      expect(new Set(rows.map((row) => row.fingerprint))).toHaveLength(1);
+    } finally {
+      await prisma.importBatch.deleteMany({ where: { userId: user.id } });
+      await prisma.financialAccount.delete({ where: { id: account.id } });
+      await prisma.user.delete({ where: { id: user.id } });
+      await prisma.$disconnect();
+    }
+  });
+
+  it("executes replace and metadata-merge conflict descriptors without duplicate effects on retry", async () => {
+    const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl! }) });
+    const suffix = crypto.randomUUID();
+    const user = await prisma.user.create({ data: { email: `task16-decisions-${suffix}@example.test` } });
+    const account = await prisma.financialAccount.create({ data: { userId: user.id, name: "Task 16 import account", accountType: "SPENDING" } });
+    const counter = await prisma.financialAccount.create({ data: { userId: user.id, name: "Task 16 clearing", accountType: "OTHER" } });
+    const sourceId = crypto.randomUUID();
+    const sourceDebit = crypto.randomUUID();
+    const sourceCredit = crypto.randomUUID();
+    const originalBatch = await prisma.importBatch.create({ data: { userId: user.id, state: "REVIEWING", version: 2, idempotencyKey: `task16-original-${suffix}`, uploadDigest: `sha256:${suffix}`, mapping: {}, effectiveLocalDate: new Date("2026-08-29T00:00:00.000Z") } });
+    const candidateBatch = await prisma.importBatch.create({ data: { userId: user.id, state: "REVIEWING", version: 2, idempotencyKey: `task16-candidate-${suffix}`, uploadDigest: `sha256:candidate-${suffix}`, mapping: {}, effectiveLocalDate: new Date("2026-08-29T00:00:00.000Z") } });
+    const originalRowId = crypto.randomUUID();
+    const replaceRowId = crypto.randomUUID();
+    const mergeRowId = crypto.randomUUID();
+    const workflow = createImportWorkflow(prisma);
+    try {
+      await prisma.transaction.create({ data: { id: sourceId, userId: user.id, kind: "EXPENSE", state: "POSTED", amount: "100.00", effectiveDate: new Date("2026-08-29T00:00:00.000Z"), source: "IMPORT", idempotencyKey: `task16-source-${suffix}` } });
+      await prisma.transactionPosting.createMany({ data: [
+        { id: sourceDebit, userId: user.id, transactionId: sourceId, accountId: account.id, amount: "100.00", direction: "DEBIT", status: "CLEARED", effectiveDate: new Date("2026-08-29T00:00:00.000Z"), source: "IMPORT", merchant: "Old merchant", description: "Old description" },
+        { id: sourceCredit, userId: user.id, transactionId: sourceId, accountId: counter.id, amount: "100.00", direction: "CREDIT", status: "CLEARED", effectiveDate: new Date("2026-08-29T00:00:00.000Z"), source: "IMPORT" },
+      ] });
+      await prisma.importRow.create({ data: { id: originalRowId, importBatchId: originalBatch.id, accountId: account.id, state: "IMPORTED", dedupeKey: "task16:replace", dedupeClaimKey: "task16:replace", idempotencyKey: `task16-row-original-${suffix}`, fingerprint: "task16-replace-fingerprint", merchant: "Old merchant", description: "Old description", amount: "100.00", effectiveDate: new Date("2026-08-29T00:00:00.000Z"), raw: {}, importedTransactionId: sourceId } });
+      await prisma.importRow.createMany({ data: [
+        { id: replaceRowId, importBatchId: candidateBatch.id, accountId: account.id, state: "CONFLICT", dedupeKey: "task16:replace", idempotencyKey: `task16-row-replace-${suffix}`, fingerprint: "task16-replace-fingerprint", merchant: "Replacement merchant", description: "Replacement description", amount: "80.00", effectiveDate: new Date("2026-08-30T00:00:00.000Z"), raw: {} },
+        { id: mergeRowId, importBatchId: candidateBatch.id, accountId: account.id, state: "CONFLICT", dedupeKey: "task16:replace", idempotencyKey: `task16-row-merge-${suffix}`, fingerprint: "task16-replace-fingerprint", merchant: "Merged merchant", description: "Merged description", amount: "100.00", effectiveDate: new Date("2026-08-29T00:00:00.000Z"), raw: {} },
+      ] });
+
+      const replace = { userId: user.id, batchId: candidateBatch.id, rowId: replaceRowId, expectedVersion: 0, decision: "replace" as const, idempotencyKey: `task16-replace-${suffix}` };
+      await workflow.decideConflict(replace);
+      await workflow.decideConflict(replace);
+
+      const [source, replacement, resolvedReplace, reversalPostings] = await Promise.all([
+        prisma.transaction.findUniqueOrThrow({ where: { id: sourceId }, select: { state: true, version: true } }),
+        prisma.transaction.findMany({ where: { userId: user.id, source: "IMPORT", id: { not: sourceId } }, select: { id: true, amount: true, replacesTransactionId: true } }),
+        prisma.importRow.findUniqueOrThrow({ where: { id: replaceRowId }, select: { state: true, userLocked: true, importedTransactionId: true } }),
+        prisma.transactionPosting.findMany({ where: { transactionId: sourceId }, select: { reversed: true, version: true } }),
+      ]);
+      expect(source).toMatchObject({ state: "REVERSED", version: 1 });
+      expect(reversalPostings).toEqual([expect.objectContaining({ reversed: true, version: 1 }), expect.objectContaining({ reversed: true, version: 1 })]);
+      expect(replacement).toEqual(expect.arrayContaining([expect.objectContaining({ amount: expect.anything(), replacesTransactionId: sourceId })]));
+      expect(resolvedReplace).toMatchObject({ state: "USER_LOCKED", userLocked: true });
+      expect(resolvedReplace.importedTransactionId).not.toBeNull();
+
+      const merge = { userId: user.id, batchId: candidateBatch.id, rowId: mergeRowId, expectedVersion: 0, decision: "merge_metadata" as const, idempotencyKey: `task16-merge-${suffix}` };
+      await workflow.decideConflict(merge);
+      const [mergedOriginal, resolvedMerge, transactionCount] = await Promise.all([
+        prisma.importRow.findUniqueOrThrow({ where: { id: originalRowId }, select: { merchant: true, description: true, version: true } }),
+        prisma.importRow.findUniqueOrThrow({ where: { id: mergeRowId }, select: { state: true, userLocked: true, importedTransactionId: true } }),
+        prisma.transaction.count({ where: { userId: user.id } }),
+      ]);
+      expect(mergedOriginal).toMatchObject({ merchant: "Merged merchant", description: "Merged description", version: 1 });
+      expect(resolvedMerge).toMatchObject({ state: "USER_LOCKED", userLocked: true, importedTransactionId: sourceId });
+      expect(transactionCount).toBe(3);
+      expect(await prisma.outboxEvent.count({ where: { userId: user.id } })).toBe(4);
+      expect(await prisma.auditLog.count({ where: { userId: user.id } })).toBe(4);
+    } finally {
+      await prisma.importBatch.deleteMany({ where: { userId: user.id } });
+      await prisma.transactionPosting.deleteMany({ where: { userId: user.id } });
+      await prisma.transaction.deleteMany({ where: { userId: user.id } });
+      await prisma.financialAccount.deleteMany({ where: { userId: user.id } });
       await prisma.user.delete({ where: { id: user.id } });
       await prisma.$disconnect();
     }
