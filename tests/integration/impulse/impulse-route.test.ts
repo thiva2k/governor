@@ -59,6 +59,8 @@ describe("impulse route contract", () => {
     expect(command.impulse.operation).toBe("CREATE");
     if (command.impulse.operation !== "CREATE") throw new Error("create command must emit a create descriptor");
     expect(command.impulse.state).toBe("DECISION");
+    expect(command.impulse.decisionExpiresAt).toBe("2026-08-30T09:00:00.000Z");
+    expect(command.scheduledDecisionTimeout).toMatchObject({ operation: "CREATE", type: "impulse.decision_timeout", dueAt: "2026-08-30T09:00:00.000Z", expectedState: "DECISION", expectedVersion: 0 });
   });
 
   it("builds create + decision transition commands and preserves idempotent callback semantics", () => {
@@ -91,6 +93,7 @@ describe("impulse route contract", () => {
     expect(decision.outbox.type).toBe("impulse.state_changed");
     expect(decision.scheduledNotification).toBeUndefined();
     expect(decision.decisionReady).toMatchObject({ expectedState: "DECISION", expectedVersion: 1 });
+    expect(decision.scheduledDecisionTimeout).toMatchObject({ operation: "CREATE", type: "impulse.decision_timeout", dueAt: "2026-08-30T11:00:00.000Z", expectedState: "DECISION", expectedVersion: 1 });
 
     expect(() => createImpulseWriteCommand({
       action: "due_reached",
@@ -99,6 +102,35 @@ describe("impulse route contract", () => {
       expectedVersion: 0,
       idempotencyKey: "impulse-route-early",
     }, { ownerId: owner, policy, categoryIds: [category], now: "2026-08-29T10:00:00.000Z", impulse: command.impulse })).toThrow("stale");
+  });
+
+  it("schedules a decision timeout at the policy deadline after an extended cooldown", () => {
+    const policy = parseImpulseCooldownPolicy({ ownerId: owner, ...trusted });
+    const extended = createImpulseWriteCommand({
+      action: "due_reached",
+      id: "11111111-1111-4111-8111-eeeeeeeeeeee",
+      expectedState: "EXTENDED",
+      expectedVersion: 7,
+      idempotencyKey: "impulse-route-extended-decision",
+    }, {
+      ownerId: owner,
+      policy,
+      categoryIds: [category],
+      now: "2026-08-29T15:00:00.000Z",
+      impulse: {
+        id: "11111111-1111-4111-8111-eeeeeeeeeeee",
+        userId: owner,
+        categoryId: category,
+        state: "EXTENDED",
+        amount: "3000.00",
+        version: 7,
+        extensionCount: 1,
+        dueAt: "2026-08-29T15:00:00.000Z",
+      },
+    });
+
+    expect(extended.impulse).toMatchObject({ nextState: "DECISION", nextVersion: 8, patch: { decisionExpiresAt: "2026-08-30T15:00:00.000Z" } });
+    expect(extended.scheduledDecisionTimeout).toMatchObject({ operation: "CREATE", type: "impulse.decision_timeout", dueAt: "2026-08-30T15:00:00.000Z", expectedState: "DECISION", expectedVersion: 8 });
   });
 
   it("uses request CAS expectations and emits no future callback for terminal decisions", () => {
@@ -134,6 +166,7 @@ describe("impulse route contract", () => {
     expect(bought.impulse).toMatchObject({ operation: "CAS", expectedState: "DECISION", expectedVersion: 4, nextState: "BOUGHT", nextVersion: 5, patch: { state: "BOUGHT", version: 5, decidedAt: "2026-08-29T12:00:00.000Z" } });
     expect(bought.scheduledNotification).toBeUndefined();
     expect(bought.decisionReady).toBeUndefined();
+    expect(bought.scheduledDecisionTimeout).toBeUndefined();
   });
 
   it("emits a clean check-in command without shameful duplication semantics", () => {
