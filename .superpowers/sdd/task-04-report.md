@@ -154,5 +154,5 @@ reported compile/type/auth failure; it needs confirmation outside this sandbox.
 
 ### Commit and author
 
-The pending review-fix commit is task-scoped and uses `thiva2k
-<178917250+thiva2k@users.noreply.github.com>`.
+`9c9233f7d8e5fc674c7a8e4d5fce78d5a0caa566` — `fix(auth): harden OAuth
+boundary`, authored by `thiva2k <178917250+thiva2k@users.noreply.github.com>`.
