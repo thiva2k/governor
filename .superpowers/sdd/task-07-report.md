@@ -13,6 +13,7 @@
 - Essential/important residuals from every nonterminal recurring state through and including the next local salary date, unrepresented confirmed/reserved/partially-consumed allocations, and the safety buffer are each subtracted exactly once. Optional, paid/skipped/cancelled, after-payday, represented, pending-bank, and discretionary-ceiling values are excluded.
 - Local dates use strict calendar-component validation, including leap years; invalid normalized dates such as `2026-02-30` and `2026-04-31` are rejected.
 - The app command validates every externally supplied posting, recurring, and allocation enum before domain mapping. It produces a declarative, deterministic `CREATE`/`UPDATE`/`NOOP` marker CAS with current marker `userId`/`periodKey` scope validation, expected/next versions, source version, and a canonical input/result fingerprint. It performs no DB writes and uses no clock or randomness.
+- `transactionKind` is the exact `EXPENSE | INCOME | TRANSFER | SAVINGS | ADJUSTMENT` union and is validated at the app boundary. It remains deliberately unused for safe-to-spend balance classification.
 
 ## Immutable RED evidence
 
@@ -44,6 +45,13 @@
 - `rtk pnpm lint` — passed with the same 37 generated-Prisma warnings and no errors.
 - `rtk pnpm exec prisma validate` — schema valid.
 - `rtk pnpm exec next build --webpack` — compilation, TypeScript, static generation, optimization, and trace collection passed.
+
+## Transaction-kind correction evidence
+
+- RED commit: `fc63839d17c7259d1e57e70d7e4e9b09e7f0b924` — `test(safe-to-spend): reject unknown transaction kinds`
+- GREEN commit: `8a2a25f7f6f9c90a1921d4f0d717d1e560b694e3` — `fix(safe-to-spend): validate transaction kinds`
+- Both commits have author and committer `thiva2k <178917250+thiva2k@users.noreply.github.com>`.
+- The RED focused suite failed because an external `transactionKind: "REFUND"` passed validation. The GREEN suite passed 13 tests; full unit tests passed 98 tests; typecheck, lint (37 generated warnings only), Prisma validation, and the webpack production build passed.
 
 ## Concerns
 
