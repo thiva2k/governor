@@ -80,6 +80,7 @@ export function transitionNotification(input: { state: NotificationState; event:
 export function transitionDelivery(input: { state: NotificationDeliveryState; event: "sent" | "stale" | "failed" | "retry" | "dead_letter"; version: number; expectedVersion: number; attempt: number; maxAttempts: number }) {
   const command = z.object({ state: z.enum(deliveryStates), event: z.enum(["sent", "stale", "failed", "retry", "dead_letter"]), version, expectedVersion: version, attempt: z.number().int().nonnegative(), maxAttempts: z.number().int().positive() }).strict().parse(input);
   if ((["SENT", "STALE", "DEAD_LETTER"] as const).includes(command.state as "SENT" | "STALE" | "DEAD_LETTER") && command.event === "stale") return Object.freeze({ operation: "NOOP" as const, reason: "terminal_delivery" as const });
+  if (command.state === "FAILED" && command.event === "stale") return Object.freeze({ operation: "NOOP" as const, reason: "retry_managed_delivery" as const });
   assertVersion(command.version, command.expectedVersion);
   if (command.attempt > command.maxAttempts) throw new RangeError("Delivery attempt bounds are invalid");
   if (command.event === "retry") {
@@ -100,6 +101,7 @@ export function transitionDelivery(input: { state: NotificationDeliveryState; ev
 export function transitionOutbox(input: { state: OutboxState; event: "claim" | "dispatch" | "stale" | "fail" | "dead_letter"; version: number; expectedVersion: number }) {
   const command = z.object({ state: z.enum(outboxStates), event: z.enum(["claim", "dispatch", "stale", "fail", "dead_letter"]), version, expectedVersion: version }).strict().parse(input);
   if ((["DISPATCHED", "STALE", "DEAD_LETTER"] as const).includes(command.state as "DISPATCHED" | "STALE" | "DEAD_LETTER") && command.event === "stale") return Object.freeze({ operation: "NOOP" as const, reason: "terminal_outbox" as const });
+  if (command.state === "FAILED" && command.event === "stale") return Object.freeze({ operation: "NOOP" as const, reason: "retry_managed_outbox" as const });
   assertVersion(command.version, command.expectedVersion);
   const transitions: Partial<Record<OutboxState, Partial<Record<typeof input.event, OutboxState>>>> = { PENDING: { claim: "PROCESSING", stale: "STALE", fail: "FAILED" }, PROCESSING: { dispatch: "DISPATCHED", stale: "STALE", fail: "FAILED" }, FAILED: { dead_letter: "DEAD_LETTER" } };
   const next = transitions[command.state]?.[command.event];
