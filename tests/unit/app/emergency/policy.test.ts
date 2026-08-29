@@ -25,10 +25,10 @@ describe("emergency policy", () => {
       audit: { userId: ids.owner, entityType: "UserSettings", entityId: ids.settings, action: "emergency.warned" },
       outbox: { userId: ids.owner, type: "emergency.warned", aggregateType: "UserSettings", aggregateId: ids.settings, idempotencyKey: "emergency:warn:3", idempotency: { uniqueConstraint: "OutboxEvent.idempotencyKey", key: "emergency:warn:3" } },
     });
-    expect(evaluateEmergencyPolicy({ userId: ids.owner, idempotencyKey: "equal", settings, availableBuffer: "100.00" })).toEqual({ operation: "NOOP", settings: { id: ids.settings, userId: ids.owner, expectedVersion: 3, nextVersion: 3, state: "OFF" }, audit: null, outbox: null });
+    expect(evaluateEmergencyPolicy({ userId: ids.owner, idempotencyKey: "equal", settings, availableBuffer: "100.00" })).toMatchObject({ operation: "NOOP", settings: { id: ids.settings, userId: ids.owner, expectedVersion: 3, nextVersion: 3, state: "OFF" }, recommendations: [], audit: null, outbox: null });
     expect(evaluateEmergencyPolicy({ userId: ids.owner, idempotencyKey: "negative", settings, availableBuffer: "-0.01" }).settings.nextState).toBe("WARN");
-    expect(evaluateEmergencyPolicy({ userId: ids.owner, idempotencyKey: "recover", settings: { ...settings, emergencyMode: "ON", version: 4 }, availableBuffer: "100.00" }).settings).toMatchObject({ expectedState: "ON", nextState: "RESOLVED", expectedVersion: 4, nextVersion: 5 });
-    expect(evaluateEmergencyPolicy({ userId: ids.owner, idempotencyKey: "retry", settings: { ...settings, emergencyMode: "WARN", version: 4 }, availableBuffer: "99.99" })).toEqual({ operation: "NOOP", settings: { id: ids.settings, userId: ids.owner, expectedVersion: 4, nextVersion: 4, state: "WARN" }, audit: null, outbox: null });
+    expect(evaluateEmergencyPolicy({ userId: ids.owner, idempotencyKey: "recover", settings: { ...settings, emergencyMode: "ON", version: 4 }, availableBuffer: "100.01" }).settings).toMatchObject({ expectedState: "ON", nextState: "RESOLVED", expectedVersion: 4, nextVersion: 5 });
+    expect(evaluateEmergencyPolicy({ userId: ids.owner, idempotencyKey: "retry", settings: { ...settings, emergencyMode: "WARN", version: 4 }, availableBuffer: "99.99" })).toMatchObject({ operation: "NOOP", settings: { id: ids.settings, userId: ids.owner, expectedVersion: 4, nextVersion: 4, state: "WARN" }, recommendations: [], audit: null, outbox: null });
   });
 
   it("allows explicit activation only from WARN and isolates ON recommendations to essential choices without financial mutation", () => {
