@@ -8,7 +8,8 @@
 - `createTransactionWriteCommand`, `createTransactionStateTransitionCommand`, and `createReversalWriteCommand` validate unknown command input with Zod and return declarative header/postings/CAS/audit/outbox descriptors; they do not write to Prisma.
 - A reversal transaction ID is deterministic (`reversal:<source transaction id>`); every inverse posting ID is deterministic and records `parentPostingId`.
 - Partial settlement requires a caller-supplied `SettlementIdFactory`. Every split pending posting yields a UUID residual create record; every settled source posting yields an explicit versioned CAS update. Fully unallocated pending postings remain unchanged, and cleared/pending IDs never overlap.
-- Transaction commands keep `idempotencyKey` on the transaction header. Reversal posting CAS records include user ID, expected version, `expectedReversed: false`, next version, and `reversed: true`.
+- Newly created transaction and reversal headers keep `idempotencyKey` on the transaction header. Reversal posting CAS records include user ID, expected version, `expectedReversed: false`, next version, and `reversed: true`.
+- Only transaction creation headers use `operation: "CREATE"` and populate `Transaction.idempotencyKey`. State transitions use `operation: "PATCH"` with only the authoritative ID/user/state/version patch fields; their request idempotency is carried by the same-plan unique outbox descriptor.
 
 ## RED evidence
 
@@ -30,14 +31,20 @@ Tests-only regression commit: `2d04b093444a97c94f27c600f29ec5508fba0abe`
 
 The focused command failed with five regression failures covering duplicate partial-settlement IDs/no persistence descriptors, missing header idempotency, fabricated state-transition headers, and incomplete stale-version/reversal CAS protection. The test-only commit also updates the pre-review transition/settlement assertions to the corrected persistence-safe contracts.
 
+## Final idempotency-correction RED evidence
+
+Tests-only regression commit: `700070160b4035f7f74251ca007ebe409aef336c`
+
+The focused command failed with two tests: state-transition headers still exposed the request idempotency key and immutable create fields, while no explicit header operation or unique outbox idempotency descriptor existed.
+
 ## GREEN evidence
 
 ```text
 rtk pnpm test:unit tests/unit/domain/ledger.test.ts tests/unit/app/transactions/transaction-service.test.ts
-# PASS: 2 files, 7 tests
+# PASS: 2 files, 15 tests
 
 rtk pnpm test:unit tests/unit
-# PASS: 9 files, 72 tests
+# PASS: 9 files, 80 tests
 
 rtk tsc --noEmit
 # PASS: no errors
@@ -71,3 +78,5 @@ The direct `rtk proxy pnpm exec tsc --showConfig` command succeeds, and `rtk tsc
 - `f37af21b7f1d8994e1b8beb235da02e2cc2f2ace` — original GREEN implementation
 - `2d04b093444a97c94f27c600f29ec5508fba0abe` — review-correction tests-only RED state
 - Review-correction GREEN implementation commit: current `HEAD` (its final SHA is supplied in the review handoff).
+- `700070160b4035f7f74251ca007ebe409aef336c` — final idempotency-correction tests-only RED state
+- Final idempotency-correction GREEN implementation commit: current `HEAD` (its final SHA is supplied in the review handoff).

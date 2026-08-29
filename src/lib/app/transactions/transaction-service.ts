@@ -16,7 +16,8 @@ import {
 import { transitionTransactionState } from "./transaction-state";
 import type { TransactionState } from "./transaction-state";
 
-interface TransactionHeader {
+interface TransactionHeaderCreate {
+  readonly operation: "CREATE";
   readonly id: string;
   readonly userId: string;
   readonly idempotencyKey: string;
@@ -27,6 +28,18 @@ interface TransactionHeader {
   readonly effectiveDate: string;
   readonly replacesTransactionId?: string;
 }
+
+interface TransactionHeaderPatch {
+  readonly operation: "PATCH";
+  readonly id: string;
+  readonly userId: string;
+  readonly state: TransactionState;
+  readonly expectedVersion: number;
+  readonly nextVersion: number;
+  readonly idempotencyKey?: never;
+}
+
+type TransactionHeader = TransactionHeaderCreate | TransactionHeaderPatch;
 
 interface PostingWrite {
   readonly id: string;
@@ -60,7 +73,7 @@ type CompareAndSet = TransactionCompareAndSet | PostingCompareAndSet;
 
 interface ReversalSourceSnapshot {
   readonly id: string;
-  readonly kind: string;
+  readonly kind: LedgerTransactionKind;
   readonly state: TransactionState;
   readonly version: number;
   readonly amount: string;
@@ -92,6 +105,10 @@ export interface AtomicTransactionWriteCommand {
     readonly type: "transaction.created" | "transaction.reversed" | "transaction.state_changed";
     readonly aggregateId: string;
     readonly idempotencyKey: string;
+    readonly idempotency: {
+      readonly uniqueConstraint: "OutboxEvent.idempotencyKey";
+      readonly key: string;
+    };
     readonly payload: { readonly transactionId: string; readonly state: TransactionState };
   };
   readonly source?: ReversalSourceSnapshot;
@@ -140,7 +157,7 @@ function assertReversalEligible(source: ReversalInput["source"], postings: reado
 
 function audit(
   action: AtomicTransactionWriteCommand["audit"]["action"],
-  header: TransactionHeader,
+  header: TransactionHeaderCreate,
 ): AtomicTransactionWriteCommand["audit"] {
   return {
     action,
@@ -151,13 +168,16 @@ function audit(
 
 function outbox(
   type: AtomicTransactionWriteCommand["outbox"]["type"],
-  header: TransactionHeader,
+  aggregateId: string,
+  state: TransactionState,
+  idempotencyKey: string,
 ): AtomicTransactionWriteCommand["outbox"] {
   return {
     type,
-    aggregateId: header.id,
-    idempotencyKey: header.idempotencyKey,
-    payload: { transactionId: header.id, state: header.state },
+    aggregateId,
+    idempotencyKey,
+    idempotency: { uniqueConstraint: "OutboxEvent.idempotencyKey", key: idempotencyKey },
+    payload: { transactionId: aggregateId, state },
   };
 }
 
@@ -176,7 +196,8 @@ export function createTransactionWriteCommand(input: unknown): AtomicTransaction
   if (postingSetAmount(postings).raw !== command.transaction.amount.raw) {
     throw new RangeError("Transaction amount must equal the balanced posting amount");
   }
-  const header: TransactionHeader = {
+  const header: TransactionHeaderCreate = {
+    operation: "CREATE",
     id: command.transaction.id,
     userId: command.userId,
     idempotencyKey: command.idempotencyKey,
@@ -198,22 +219,20 @@ export function createTransactionWriteCommand(input: unknown): AtomicTransaction
       nextVersion: command.transaction.expectedVersion,
     }],
     audit: audit("transaction.created", header),
-    outbox: outbox("transaction.created", header),
+    outbox: outbox("transaction.created", header.id, header.state, command.idempotencyKey),
   });
 }
 
 export function createTransactionStateTransitionCommand(input: unknown): AtomicTransactionWriteCommand {
   const command = transactionTransitionInputSchema.parse(input);
   const transition = transitionTransactionState(command.transaction.state, command.nextState, command.transaction.expectedVersion);
-  const header: TransactionHeader = {
+  const header: TransactionHeaderPatch = {
+    operation: "PATCH",
     id: command.transaction.id,
     userId: command.userId,
-    idempotencyKey: command.idempotencyKey,
-    kind: command.transaction.kind,
     state: transition.nextState,
-    amount: command.transaction.amount.raw,
-    currency: command.transaction.currency,
-    effectiveDate: command.transaction.effectiveDate,
+    expectedVersion: command.transaction.expectedVersion,
+    nextVersion: transition.nextVersion,
   };
   return Object.freeze({
     header,
@@ -230,7 +249,7 @@ export function createTransactionStateTransitionCommand(input: unknown): AtomicT
         nextVersion: transition.nextVersion,
       },
     },
-    outbox: outbox("transaction.state_changed", header),
+    outbox: outbox("transaction.state_changed", header.id, header.state, command.idempotencyKey),
   });
 }
 
@@ -247,7 +266,8 @@ export function createReversalWriteCommand(input: unknown): ReversalTransactionW
   }
   const reversalId = `reversal:${command.source.id}`;
   const postings = createReversalPostings(reversalId, sourcePostings);
-  const header: TransactionHeader = {
+  const header: TransactionHeaderCreate = {
+    operation: "CREATE",
     id: reversalId,
     userId: command.userId,
     idempotencyKey: command.idempotencyKey,
@@ -275,7 +295,7 @@ export function createReversalWriteCommand(input: unknown): ReversalTransactionW
       })),
     ],
     audit: audit("transaction.reversed", header),
-    outbox: outbox("transaction.reversed", header),
+    outbox: outbox("transaction.reversed", header.id, header.state, command.idempotencyKey),
     source: reversalSourceSnapshot(command.source),
   });
 }
