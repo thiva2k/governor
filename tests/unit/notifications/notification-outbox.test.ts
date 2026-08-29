@@ -111,6 +111,8 @@ describe("notification intent and outbox contracts", () => {
     for (const state of ["DISPATCHED", "STALE", "DEAD_LETTER"] as const) {
       expect(transitionOutbox({ state, event: "stale", version: 5, expectedVersion: 5 })).toEqual({ operation: "NOOP", reason: "terminal_outbox" });
     }
+    expect(transitionDelivery({ state: "FAILED", event: "stale", version: 5, expectedVersion: 5, attempt: 1, maxAttempts: 3 })).toEqual({ operation: "NOOP", reason: "retry_managed_delivery" });
+    expect(transitionOutbox({ state: "FAILED", event: "stale", version: 5, expectedVersion: 5 })).toEqual({ operation: "NOOP", reason: "retry_managed_outbox" });
   });
 
   it("claims first, then permits a transport request only from the separately trusted post-claim snapshot", () => {
@@ -126,9 +128,29 @@ describe("notification intent and outbox contracts", () => {
     expect(() => createTransportRequest(input)).toThrow("processing");
     const claimed = { ...input, outbox: { ...input.outbox, state: "PROCESSING", version: 1 } };
     expect(createTransportRequest(claimed)).toMatchObject({ notificationId: ids.notification, deliveryId: ids.delivery, type: "MORNING" });
-    expect(createDispatchCompletion({ ...claimed, delivery: { ...claimed.delivery, attempt: 1 }, expectedOutboxVersion: 1, expectedDeliveryVersion: 0 })).toMatchObject({ outbox: { nextState: "DISPATCHED", nextVersion: 2 }, delivery: { nextState: "SENT", nextVersion: 1 } });
+    expect(createDispatchCompletion({ ...claimed, delivery: { ...claimed.delivery, attempt: 1 }, request: { idempotencyKey: baseIntent.idempotencyKey }, expectedOutboxVersion: 1, expectedDeliveryVersion: 0 })).toMatchObject({ outbox: { nextState: "DISPATCHED", nextVersion: 2 }, delivery: { nextState: "SENT", nextVersion: 1 } });
     expect(createDispatchPlan({ ...input, notification: { ...input.notification, version: 2 } })).toMatchObject({ operation: "STALE", notification: null, delivery: { nextState: "STALE" }, outbox: { nextState: "STALE" } });
     expect(createDispatchPlan({ ...input, outbox: { ...input.outbox, state: "DISPATCHED", version: 2 } })).toEqual({ operation: "NOOP", reason: "already_dispatched" });
     expect(() => createDispatchPlan({ ...input, userId: ids.other })).toThrow("owner");
+  });
+
+  it("rejects forged completion snapshots and never advances delivery attempts beyond their retry policy", () => {
+    const input = {
+      userId: ids.owner,
+      callback: { idempotencyKey: baseIntent.idempotencyKey, expectedNotificationState: "SCHEDULED", expectedNotificationVersion: 1 },
+      notification: { id: ids.notification, userId: ids.owner, state: "SCHEDULED", version: 1, type: "MORNING", effectiveLocalDate: "2028-02-29", payload: { safeToSpend: "8420.00" } },
+      delivery: { id: ids.delivery, notificationId: ids.notification, state: "PENDING", version: 0, attempt: 0, maxAttempts: 3 },
+      outbox: { id: ids.outbox, userId: ids.owner, aggregateId: ids.notification, state: "PROCESSING", version: 1, idempotencyKey: baseIntent.idempotencyKey },
+      request: { idempotencyKey: baseIntent.idempotencyKey },
+      expectedOutboxVersion: 1,
+      expectedDeliveryVersion: 0,
+    };
+    for (const forged of [
+      { ...input, userId: ids.other },
+      { ...input, outbox: { ...input.outbox, aggregateId: ids.other } },
+      { ...input, delivery: { ...input.delivery, notificationId: ids.other } },
+      { ...input, request: { idempotencyKey: "notification:forged" } },
+    ]) expect(() => createDispatchCompletion(forged)).toThrow();
+    expect(() => createDispatchCompletion({ ...input, delivery: { ...input.delivery, attempt: 3, maxAttempts: 3 } })).toThrow("attempt");
   });
 });
