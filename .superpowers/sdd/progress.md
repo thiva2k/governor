@@ -107,3 +107,11 @@ Plan: `docs/superpowers/plans/2026-08-28-governor-mvp.md`
 - Merged gates passed: 165 unit tests, 24 live PostgreSQL integration tests plus 1 intentional skip, all four migrations, seed twice, typecheck, Prisma validation, lint with zero errors, and production webpack build.
 - Behavioral invariants: conscious optional cooldown, configurable amount tiers/extension limits/decision windows, stale callback rejection, no terminal rescheduling, exact avoided-money metrics, and one factual owner/date-scoped evening check-in using Asia/Colombo time.
 - Task 15 PWA shell is entering review; Task 14 bank abstraction is staged next.
+
+## 2026-08-29 Task 15 accepted
+
+- TDD/report commits culminated in `cfee79a`, `f48ec18`, and `a0563af`; integrated by merge `ad960ba`.
+- Independent Terra final review: APPROVED after permitting only same-origin worker fetches under CSP and bounding push URL/icon fields before parsing with safe fallbacks.
+- Focused gates passed: 133 unit tests, 3 component tests, typecheck, Prisma validation, lint with zero errors, and a fresh unrestricted Next.js 16 webpack production build.
+- PWA guarantees: installable iPhone Home Screen metadata and full-bleed Governor icons, standalone shell, versioned offline cache baseline, resilient navigation fallback, explicit install guidance, bottom navigation, and no browser download during verification.
+- Task 14 bank abstraction is implementing; Task 16 feature screens and final whole-app gates follow.
