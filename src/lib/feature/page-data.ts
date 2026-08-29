@@ -1,0 +1,80 @@
+import "server-only";
+
+import { MoneyValue } from "../domain/money";
+import { getPrisma } from "../prisma";
+
+function dateOnly(value: Date): string {
+  return value.toISOString().slice(0, 10);
+}
+
+function sum(values: readonly string[]): string {
+  return values.reduce((total, value) => total.add(MoneyValue.parse(value)), MoneyValue.parse("0.00")).raw;
+}
+
+export async function getTransactionPageData(userId: string) {
+  const prisma = getPrisma();
+  const [transactions, accounts, categories, imports] = await Promise.all([
+    prisma.transaction.findMany({ where: { userId }, orderBy: [{ effectiveDate: "desc" }, { createdAt: "desc" }], take: 50, select: { id: true, kind: true, state: true, amount: true, currency: true, effectiveDate: true, notes: true, version: true } }),
+    prisma.financialAccount.findMany({ where: { userId }, select: { id: true, name: true, isSpendingAccount: true } }),
+    prisma.category.findMany({ where: { userId, isArchived: false }, select: { id: true, name: true } }),
+    prisma.importBatch.findMany({ where: { userId }, orderBy: { createdAt: "desc" }, take: 1, select: { id: true, state: true, createdAt: true } }),
+  ]);
+  return Object.freeze({
+    transactions: Object.freeze(transactions.map((transaction) => Object.freeze({ ...transaction, amount: transaction.amount.toFixed(2), effectiveDate: dateOnly(transaction.effectiveDate) }))),
+    accounts: Object.freeze(accounts), categories: Object.freeze(categories),
+    latestImport: imports[0] === undefined ? null : Object.freeze({ ...imports[0], createdAt: imports[0].createdAt.toISOString() }),
+  });
+}
+
+export async function getBudgetPageData(userId: string, now = new Date()) {
+  const prisma = getPrisma();
+  const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+  const [budgets, postings] = await Promise.all([
+    prisma.budget.findMany({ where: { userId, isArchived: false }, include: { category: { select: { name: true } } }, orderBy: { name: "asc" } }),
+    prisma.transactionPosting.findMany({ where: { userId, status: "CLEARED", direction: "DEBIT", effectiveDate: { gte: monthStart }, account: { isSpendingAccount: true }, transaction: { state: "POSTED" }, category: { isNot: null } }, include: { category: { select: { name: true } } } }),
+  ]);
+  const totals = new Map<string, string[]>();
+  for (const posting of postings) {
+    if (posting.category === null) continue;
+    const rows = totals.get(posting.category.name) ?? [];
+    rows.push(posting.amount.toFixed(2));
+    totals.set(posting.category.name, rows);
+  }
+  return Object.freeze(budgets.map((budget) => Object.freeze({ id: budget.id, name: budget.category.name, limitAmount: budget.limitAmount.toFixed(2), spentAmount: sum(totals.get(budget.category.name) ?? []), priority: budget.category.name === "Food Delivery" })));
+}
+
+export async function getGoalPageData(userId: string) {
+  const goals = await getPrisma().savingsGoal.findMany({ where: { userId }, include: { milestones: { orderBy: { amount: "asc" } } }, orderBy: { createdAt: "asc" } });
+  return Object.freeze(goals.map((goal) => Object.freeze({ id: goal.id, name: goal.name, targetAmount: goal.targetAmount.toFixed(2), currentAmount: goal.currentAmount.toFixed(2), state: goal.state, version: goal.version, milestones: Object.freeze(goal.milestones.map((milestone) => Object.freeze({ id: milestone.id, amount: milestone.amount.toFixed(2), state: milestone.state, version: milestone.version }))) })));
+}
+
+export async function getRecurringPageData(userId: string, now = new Date()) {
+  const rows = await getPrisma().recurringExpense.findMany({ where: { userId }, include: { occurrences: { where: { dueDate: { gte: now } }, orderBy: { dueDate: "asc" }, take: 2 } }, orderBy: { dueDay: "asc" } });
+  const relevant = rows.flatMap((row) => row.occurrences.map((occurrence) => ({ amount: occurrence.amountDue.minus(occurrence.amountPaid).toFixed(2), dueDate: occurrence.dueDate, state: occurrence.state })));
+  return Object.freeze({
+    recurring: Object.freeze(rows.map((row) => Object.freeze({ id: row.id, name: row.name, amount: row.amount.toFixed(2), priority: row.priority, dueDay: row.dueDay, isEnabled: row.isEnabled, isOneOff: row.isOneOff, occurrences: Object.freeze(row.occurrences.map((occurrence) => Object.freeze({ id: occurrence.id, dueDate: dateOnly(occurrence.dueDate), amountDue: occurrence.amountDue.toFixed(2), amountPaid: occurrence.amountPaid.toFixed(2), state: occurrence.state, version: occurrence.version }))) }))),
+    next7Days: sum(relevant.filter((item) => item.dueDate.getTime() <= now.getTime() + 7 * 86_400_000 && !["PAID", "SKIPPED", "CANCELLED"].includes(item.state)).map((item) => item.amount)),
+    next30Days: sum(relevant.filter((item) => item.dueDate.getTime() <= now.getTime() + 30 * 86_400_000 && !["PAID", "SKIPPED", "CANCELLED"].includes(item.state)).map((item) => item.amount)),
+  });
+}
+
+export async function getImpulsePageData(userId: string) {
+  const impulses = await getPrisma().impulsePurchase.findMany({ where: { userId }, orderBy: { createdAt: "desc" }, take: 30, select: { id: true, name: true, reason: true, amount: true, state: true, dueAt: true, decisionExpiresAt: true, version: true } });
+  return Object.freeze(impulses.map((impulse) => Object.freeze({ ...impulse, amount: impulse.amount.toFixed(2), dueAt: impulse.dueAt.toISOString(), decisionExpiresAt: impulse.decisionExpiresAt?.toISOString() ?? null })));
+}
+
+export async function getPaydayPageData(userId: string) {
+  const cycles = await getPrisma().paydayCycle.findMany({ where: { userId }, include: { allocations: true }, orderBy: { paydayDate: "desc" }, take: 3 });
+  return Object.freeze(cycles.map((cycle) => Object.freeze({ id: cycle.id, state: cycle.state, incomeAmount: cycle.incomeAmount.toFixed(2), paydayDate: dateOnly(cycle.paydayDate), version: cycle.version, allocations: Object.freeze(cycle.allocations.map((allocation) => Object.freeze({ id: allocation.id, name: allocation.name, amount: allocation.amount.toFixed(2), isReserved: allocation.isReserved, isRepresented: allocation.isRepresented }))) })));
+}
+
+export async function getCheckinPageData(userId: string, now = new Date()) {
+  const today = dateOnly(now);
+  const record = await getPrisma().financialCheckin.findFirst({ where: { userId, effectiveLocalDate: new Date(`${today}T00:00:00.000Z`) }, select: { followedPlan: true, reason: true, notes: true, submittedAt: true } });
+  return record === null ? null : Object.freeze({ followedPlan: record.followedPlan, reason: record.reason, notes: record.notes, submittedAt: record.submittedAt.toISOString() });
+}
+
+export async function getAccountsPageData(userId: string) {
+  const rows = await getPrisma().financialAccount.findMany({ where: { userId }, orderBy: [{ isSpendingAccount: "desc" }, { name: "asc" }], select: { id: true, name: true, bank: true, accountType: true, currentBalance: true, isSpendingAccount: true, isSavingsAccount: true, isProtectedSavings: true, syncProvider: true, syncStatus: true, version: true } });
+  return Object.freeze(rows.map((row) => Object.freeze({ ...row, currentBalance: row.currentBalance.toFixed(2) })));
+}

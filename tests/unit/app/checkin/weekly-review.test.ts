@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { buildWeeklyReview } from "../../../../../src/lib/checkin/weekly-review";
+import { buildWeeklyReview } from "../../../../src/lib/checkin/weekly-review";
 
 describe("buildWeeklyReview", () => {
   it("returns exactly three deterministic, fact-backed insights for normal data", () => {
