@@ -49,3 +49,11 @@ Plan: `docs/superpowers/plans/2026-08-28-governor-mvp.md`
 - Merged gates passed: 85 unit tests across 11 files, typecheck, Prisma validation, lint with zero errors, and production webpack build.
 - Financial invariants: balanced debit/credit postings, transfer KPI neutrality, pending exclusion, deterministic linked reversals, exact multi-leg partial settlement with UUID residual creates, immutable/versioned CAS operations, and retry-safe idempotency boundaries.
 - Task 07 is next: deterministic safe-to-spend calculation and encumbrance guards.
+
+## 2026-08-29 Task 07 accepted
+
+- TDD/report commits: `75b899684c07460f8726c51b559156ce0df786d7`, `f5de8f9d5b983216d2efc12ac779a9fb6144afe4`, `7e922c2`, `cbc74cb3081b5e133ffa91fea96709ffdc7a097e`, `dc2506629c327e8cfb0f3acd531a63f940fff392`, `5be106e3aced6e36d2465da51b812bdf9cd0964e`, `fc63839d17c7259d1e57e70d7e4e9b09e7f0b924`, `8a2a25f7f6f9c90a1921d4f0d717d1e560b694e3`, `2f89864c5b086335a7e169028b7e96790cdc6d71`.
+- Independent Terra final review: APPROVED after recurring-state coverage, strict local-date validation, complete enum validation, and owner/period/version-scoped marker corrections.
+- Gates passed: 98 unit tests, 13 focused safe-to-spend tests, typecheck, Prisma validation, lint with zero errors, and production webpack build.
+- Financial invariants: cleared spending-account balance only, pending visible but excluded, transfer cash effects without KPI misclassification, exact-once encumbrances, no discretionary ceiling deduction, negative values unclamped, and deterministic retry-safe recompute markers.
+- Task 08 is next: payday allocation and savings-milestone state machines.
