@@ -10,6 +10,8 @@ const PRECACHE_URLS = [
 ];
 const RUNTIME_DESTINATIONS = new Set(["script", "style", "font", "image"]);
 const DEFAULT_NOTIFICATION_ICON = "/icons/icon-192.png";
+const MAX_PUSH_ROUTE_LENGTH = 512;
+const MAX_PUSH_ICON_LENGTH = 256;
 
 function isGovernorCache(name) {
   return name.startsWith(GOVERNOR_CACHE_PREFIX);
@@ -51,13 +53,17 @@ function boundedString(value, maximum) {
   return typeof value === "string" ? value.trim().slice(0, maximum) : "";
 }
 
-function sameOriginRoute(candidate) {
-  if (typeof candidate !== "string" || !candidate.startsWith("/")) {
-    return "/";
+function sameOriginRoute(candidate, maximumLength) {
+  if (
+    typeof candidate !== "string" ||
+    candidate.length > maximumLength ||
+    !candidate.startsWith("/")
+  ) {
+    return null;
   }
 
   const url = new URL(candidate, self.location.origin);
-  return url.origin !== self.location.origin ? "/" : `${url.pathname}${url.search}${url.hash}`;
+  return url.origin !== self.location.origin ? null : `${url.pathname}${url.search}${url.hash}`;
 }
 
 self.addEventListener("install", (event) => {
@@ -117,8 +123,8 @@ self.addEventListener("push", (event) => {
 
   const title = boundedString(payload.title, 80) || "Governor";
   const body = boundedString(payload.body, 180);
-  const route = sameOriginRoute(payload.url);
-  const icon = sameOriginRoute(payload.icon || DEFAULT_NOTIFICATION_ICON);
+  const route = sameOriginRoute(payload.url, MAX_PUSH_ROUTE_LENGTH) ?? "/";
+  const icon = sameOriginRoute(payload.icon, MAX_PUSH_ICON_LENGTH) ?? DEFAULT_NOTIFICATION_ICON;
 
   event.waitUntil(
     self.registration.showNotification(title, {
@@ -131,7 +137,7 @@ self.addEventListener("push", (event) => {
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const route = sameOriginRoute(event.notification.data?.route);
+  const route = sameOriginRoute(event.notification.data?.route, MAX_PUSH_ROUTE_LENGTH) ?? "/";
   const target = new URL(route, self.location.origin);
 
   event.waitUntil(
