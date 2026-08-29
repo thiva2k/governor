@@ -1,7 +1,8 @@
 import { auth } from "./auth";
-import { protectedProxy } from "./src/lib/auth/proxy";
 
-export const proxy = auth(protectedProxy);
+// Let Auth.js apply the `authorized` callback itself. Passing a custom handler
+// would cause Auth.js to run that handler even when `authorized` is false.
+export const proxy = auth;
 
 export const config = {
   matcher: ["/((?!api/auth(?:/|$)|_next/|.*\\.(?:avif|css|gif|ico|jpe?g|js|map|png|svg|txt|webmanifest|woff2?)$).*)"],

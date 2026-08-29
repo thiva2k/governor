@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "../src/generated/prisma/client";
+import { configuredGithubProviderAccountId } from "../src/lib/auth/identity";
 import { DEFAULT_IMPULSE_COOLDOWN_RULES } from "../src/lib/domain/impulse";
 
 const ids = {
@@ -41,6 +42,29 @@ export const defaultMerchantRules = [
 
 export const seedUuid = (suffix: string) => `00000000-0000-4000-8000-${suffix.padStart(12, "0")}`;
 
+export async function upsertSeedGithubAuthAccount(
+  prisma: Pick<PrismaClient, "authAccount">,
+  environment: { ALLOWED_GITHUB_PROVIDER_ACCOUNT_ID?: string } = {
+    ALLOWED_GITHUB_PROVIDER_ACCOUNT_ID: process.env.ALLOWED_GITHUB_PROVIDER_ACCOUNT_ID,
+  },
+): Promise<boolean> {
+  const providerAccountId = configuredGithubProviderAccountId(environment);
+  if (!providerAccountId) return false;
+
+  await prisma.authAccount.upsert({
+    where: { provider_providerAccountId: { provider: "github", providerAccountId } },
+    update: { userId: ids.user, type: "oauth" },
+    create: {
+      id: seedUuid("900"),
+      userId: ids.user,
+      type: "oauth",
+      provider: "github",
+      providerAccountId,
+    },
+  });
+  return true;
+}
+
 async function main() {
   const connectionString = process.env.DATABASE_URL;
   if (!connectionString) throw new Error("DATABASE_URL is required to seed");
@@ -52,6 +76,7 @@ async function main() {
       update: {},
       create: { id: ids.user, name: "Governor local sample" },
     });
+    await upsertSeedGithubAuthAccount(prisma);
     await prisma.userSettings.upsert({
       where: { userId: ids.user },
       update: {},

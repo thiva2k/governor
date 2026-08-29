@@ -39,6 +39,7 @@ describe("auth proxy boundary", () => {
     const request = new NextRequest("https://governor.example/transactions?month=2026-08");
     const response = protectedProxy({ auth: null, nextUrl: request.nextUrl } as never);
 
+    expect(response?.status).toBe(307);
     expect(response?.headers.get("location")).toBe(
       "https://governor.example/api/auth/signin?callbackUrl=https%3A%2F%2Fgovernor.example%2Ftransactions%3Fmonth%3D2026-08",
     );
@@ -50,11 +51,12 @@ describe("auth proxy boundary", () => {
     expect(protectedProxy({ auth: { user: { id: "user" } }, nextUrl: request.nextUrl } as never)).toBeUndefined();
   });
 
-  it("wires the root Next.js 16 proxy through Auth.js", async () => {
-    vi.doMock("../../../auth", () => ({ auth: (handler: unknown) => handler }));
+  it("exports Auth.js directly so its authorized callback controls redirects", async () => {
+    const authProxy = vi.fn();
+    vi.doMock("../../../auth", () => ({ auth: authProxy }));
     const rootProxy = await import("../../../proxy");
 
-    expect(rootProxy.proxy).toBe(protectedProxy);
+    expect(rootProxy.proxy).toBe(authProxy);
   });
 
   it.each([
