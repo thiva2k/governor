@@ -2,6 +2,7 @@ import "server-only";
 
 import { MoneyValue } from "../domain/money";
 import { budgetDisplay } from "../domain/budget";
+import { parseImpulseCooldownPolicy, resolveCooldownForAmount } from "../domain/impulse";
 import { LocalDate } from "../domain/time";
 import { getPrisma } from "../prisma";
 
@@ -84,8 +85,17 @@ export async function getRecurringPageData(userId: string, now = new Date()) {
 }
 
 export async function getImpulsePageData(userId: string) {
-  const impulses = await getPrisma().impulsePurchase.findMany({ where: { userId }, orderBy: { createdAt: "desc" }, take: 30, select: { id: true, name: true, reason: true, intent: true, amount: true, state: true, dueAt: true, decisionExpiresAt: true, version: true } });
-  return Object.freeze(impulses.map((impulse) => Object.freeze({ ...impulse, amount: impulse.amount.toFixed(2), dueAt: impulse.dueAt.toISOString(), decisionExpiresAt: impulse.decisionExpiresAt?.toISOString() ?? null })));
+  const prisma = getPrisma();
+  const [impulses, settings] = await Promise.all([
+    prisma.impulsePurchase.findMany({ where: { userId }, orderBy: { createdAt: "desc" }, take: 30, select: { id: true, name: true, reason: true, intent: true, amount: true, state: true, dueAt: true, decisionExpiresAt: true, extensionCount: true, version: true } }),
+    prisma.userSettings.findUnique({ where: { userId }, select: { cooldownRules: true, version: true } }),
+  ]);
+  if (settings === null) throw new RangeError("Impulse cooldown policy is unavailable");
+  const policy = parseImpulseCooldownPolicy({ ownerId: userId, version: settings.version, cooldownRules: settings.cooldownRules });
+  return Object.freeze(impulses.map((impulse) => {
+    const maxExtensions = resolveCooldownForAmount(policy, impulse.amount.toFixed(2)).maxExtensions;
+    return Object.freeze({ ...impulse, amount: impulse.amount.toFixed(2), dueAt: impulse.dueAt.toISOString(), decisionExpiresAt: impulse.decisionExpiresAt?.toISOString() ?? null, canExtendWait: impulse.extensionCount < maxExtensions });
+  }));
 }
 
 export async function getPaydayPageData(userId: string) {

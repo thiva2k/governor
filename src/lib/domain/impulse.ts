@@ -4,6 +4,12 @@ export const IMPULSE_STATES = ["CREATED", "PENDING", "EXTENDED", "DECISION", "BO
 export type ImpulseState = (typeof IMPULSE_STATES)[number];
 export const IMPULSE_INTENTS = ["NEED", "WANT", "NOT_SURE"] as const;
 export type ImpulseIntent = (typeof IMPULSE_INTENTS)[number];
+
+export function impulseIntentLabel(intent: ImpulseIntent): "Need" | "Want" | "Not sure" {
+  if (intent === "NEED") return "Need";
+  if (intent === "WANT") return "Want";
+  return "Not sure";
+}
 export const IMPULSE_EVENTS = ["enter_wait", "skip_wait", "due_reached", "buy", "skip", "extend_wait", "decision_timeout"] as const;
 export type ImpulseEvent = (typeof IMPULSE_EVENTS)[number];
 
