@@ -15,6 +15,7 @@ const ids = {
 
 const snapshot = {
   userId: ids.owner,
+  requestedCategoryId: ids.category,
   budget: { id: ids.budget, userId: ids.owner, categoryId: ids.category, limitAmount: "100.00", isArchived: false },
   period: { id: ids.period, budgetId: ids.budget, startDate: "2026-08-01", endDate: "2026-08-31", limitAmount: "100.00" },
 };
@@ -54,7 +55,7 @@ describe("budget state machine", () => {
     const input = { ...snapshot, idempotencyPrefix: "budget:guards", previousSpent: "0.00", postings: [] };
     expect(() => calculateBudgetSummary({ ...input, budget: { ...snapshot.budget, isArchived: true } })).toThrow("archived");
     expect(() => calculateBudgetSummary({ ...input, budget: { ...snapshot.budget, userId: ids.otherOwner } })).toThrow("owner");
-    expect(() => calculateBudgetSummary({ ...input, budget: { ...snapshot.budget, categoryId: ids.otherCategory } })).toThrow("category");
+    expect(() => calculateBudgetSummary({ ...input, requestedCategoryId: ids.otherCategory })).toThrow("category");
     expect(() => calculateBudgetSummary({ ...input, period: { ...snapshot.period, budgetId: ids.otherOwner } })).toThrow("period");
     expect(() => calculateBudgetSummary({ ...input, budget: { ...snapshot.budget, limitAmount: "0.00" } })).toThrow("positive");
     expect(() => calculateBudgetSummary({ ...input, period: { ...snapshot.period, startDate: "2026-08-31", endDate: "2026-08-01" } })).toThrow("bounds");
