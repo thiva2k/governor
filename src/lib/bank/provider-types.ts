@@ -50,7 +50,7 @@ const EXACT_MONEY_PATTERN = /^-?(?:0|[1-9]\d*)\.\d{2}$/;
 const CANONICAL_UTC_INSTANT_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 const PROTOTYPE_POLLUTION_KEY_PATTERN = /^(?:__proto__|constructor|prototype)$/i;
 const SECRET_METADATA_KEY_PATTERN = /^(?:access(?:[_-]?token)?|api[_-]?key|auth(?:orization|[_-]?token)?|bearer|card[_-]?pin|client[_-]?secret|credential(?:s)?|id[_-]?token|otp|pass(?:word|code)|pin|private[_-]?key|refresh[_-]?token|secret(?:[_-]?key)?|session[_-]?token|token)$/i;
-const SECRET_VALUE_PATTERN = /(?:^bearer\s+|(?:access|api|auth|private|refresh|secret|session)[_-]?(?:key|token|secret)\s*[:=]|password\s*[:=]|(?:card[_-]?)?pin\s*[:=]|otp\s*[:=])/i;
+const SECRET_VALUE_PATTERN = /(?:^bearer\s+\S|\b(?:access(?:[_-]?token)?|api[_-]?key|auth(?:orization|[_-]?token)?|bearer|card[_-]?pin|client[_-]?secret|credential(?:s)?|id[_-]?token|otp|pass(?:word|code)|pin|private[_-]?key|refresh[_-]?token|secret(?:[_-]?key)?|session[_-]?token|token)\s*[:=]\s*\S)/i;
 const MAX_METADATA_DEPTH = 3;
 const MAX_METADATA_BYTES = 4_096;
 
