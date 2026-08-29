@@ -47,7 +47,9 @@ export interface NormalizedBankTransaction extends RawBankTransaction {}
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const CURRENCY_PATTERN = /^[A-Z]{3}$/;
 const EXACT_MONEY_PATTERN = /^-?(?:0|[1-9]\d*)\.\d{2}$/;
-const SECRET_PATTERN = /(access[_-]?token|auth(?:orization)?|bearer|card[_-]?pin|credential|otp|pass(?:word|code)?|pin|secret|session|token)/i;
+const CANONICAL_UTC_INSTANT_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+const PROTOTYPE_POLLUTION_KEY_PATTERN = /^(?:__proto__|constructor|prototype)$/i;
+const SECRET_PATTERN = /(?:access|api|auth(?:orization)?|bearer|card[_-]?pin|client|credential|id|otp|pass(?:word|code)?|pin|private|refresh|secret|session|token)[_-]?(?:key|token|secret)?/i;
 const MAX_METADATA_DEPTH = 3;
 const MAX_METADATA_BYTES = 4_096;
 
@@ -76,8 +78,9 @@ export function assertExactMoney(value: unknown, label: string, allowZero = true
 
 export function assertInstant(value: unknown, label: string): asserts value is string {
   try {
-    if (typeof value !== "string") throw new TypeError();
-    Instant.parse(value);
+    if (typeof value !== "string" || !CANONICAL_UTC_INSTANT_PATTERN.test(value) || Instant.parse(value).toString() !== value) {
+      throw new TypeError();
+    }
   } catch {
     throw new TypeError(`${label} must be a UTC timestamp`);
   }
@@ -99,7 +102,7 @@ export function assertNonEmptyText(value: unknown, label: string, maxLength = 24
 }
 
 export function sanitizeMetadata(value: unknown): SafeJsonObject {
-  if (!isRecord(value)) {
+  if (!isPlainJsonObject(value)) {
     throw new TypeError("metadata must be a plain JSON object");
   }
 
@@ -115,9 +118,14 @@ function sanitizeJsonObject(value: Record<string, unknown>, depth: number): Safe
     throw new RangeError("metadata exceeds the safe depth limit");
   }
 
-  const output: Record<string, SafeJsonValue> = {};
+  const output = Object.create(null) as Record<string, SafeJsonValue>;
   for (const [key, item] of Object.entries(value)) {
-    if (key.length === 0 || key.length > 100 || SECRET_PATTERN.test(key)) {
+    if (
+      key.length === 0 ||
+      key.length > 100 ||
+      PROTOTYPE_POLLUTION_KEY_PATTERN.test(key) ||
+      SECRET_PATTERN.test(key)
+    ) {
       throw new TypeError("metadata contains a prohibited secret-like field");
     }
     output[key] = sanitizeJsonValue(item, depth + 1);
@@ -143,7 +151,7 @@ function sanitizeJsonValue(value: unknown, depth: number): SafeJsonValue {
     }
     return Object.freeze(value.map((item) => sanitizeJsonValue(item, depth + 1)));
   }
-  if (isRecord(value)) return sanitizeJsonObject(value, depth);
+  if (isPlainJsonObject(value)) return sanitizeJsonObject(value, depth);
   throw new TypeError("metadata must contain JSON values only");
 }
 
@@ -157,4 +165,10 @@ export function isBankProviderId(value: unknown): value is BankProviderId {
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isPlainJsonObject(value: unknown): value is Record<string, unknown> {
+  if (!isRecord(value)) return false;
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
 }

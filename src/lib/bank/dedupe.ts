@@ -34,6 +34,7 @@ export function fingerprintFallbackTransaction(transaction: NormalizedBankTransa
     throw new TypeError("fallback transaction requires merchant or description content");
   }
   return sha256(canonicalEncode([
+    transaction.provider,
     transaction.accountId,
     transaction.effectiveDate,
     transaction.amount,
