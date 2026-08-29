@@ -90,6 +90,7 @@ CREATE TABLE "UserSettings" (
     "safetyBuffer" DECIMAL(14,2) NOT NULL DEFAULT 0,
     "emergencyThreshold" DECIMAL(14,2) NOT NULL DEFAULT 0,
     "emergencyMode" "EmergencyMode" NOT NULL DEFAULT 'OFF',
+    "version" INTEGER NOT NULL DEFAULT 0,
     "protectedSavingsHidden" BOOLEAN NOT NULL DEFAULT true,
     "cooldownRules" JSONB NOT NULL,
     "createdAt" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -112,6 +113,7 @@ CREATE TABLE "Account" (
     "isProtectedSavings" BOOLEAN NOT NULL DEFAULT false,
     "syncProvider" "SyncProvider" NOT NULL DEFAULT 'MANUAL',
     "syncStatus" "SyncStatus" NOT NULL DEFAULT 'MANUAL',
+    "version" INTEGER NOT NULL DEFAULT 0,
     "createdAt" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMPTZ(3) NOT NULL,
 
@@ -142,6 +144,7 @@ CREATE TABLE "Transaction" (
     "effectiveDate" DATE NOT NULL,
     "notes" TEXT,
     "source" "TransactionSource" NOT NULL DEFAULT 'MANUAL',
+    "version" INTEGER NOT NULL DEFAULT 0,
     "idempotencyKey" TEXT,
     "reversedAt" TIMESTAMPTZ(3),
     "replacesTransactionId" UUID,
@@ -171,6 +174,7 @@ CREATE TABLE "TransactionPosting" (
     "manuallyReviewed" BOOLEAN NOT NULL DEFAULT false,
     "manuallyReviewedAt" TIMESTAMPTZ(3),
     "status" "PostingStatus" NOT NULL DEFAULT 'CLEARED',
+    "version" INTEGER NOT NULL DEFAULT 0,
     "reversed" BOOLEAN NOT NULL DEFAULT false,
     "impulseReversal" BOOLEAN NOT NULL DEFAULT false,
     "createdAt" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -264,6 +268,7 @@ CREATE TABLE "SavingsGoal" (
     "targetAmount" DECIMAL(14,2) NOT NULL,
     "currentAmount" DECIMAL(14,2) NOT NULL DEFAULT 0,
     "state" "SavingsGoalState" NOT NULL DEFAULT 'ACTIVE',
+    "version" INTEGER NOT NULL DEFAULT 0,
     "createdAt" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMPTZ(3) NOT NULL,
 
@@ -276,6 +281,7 @@ CREATE TABLE "SavingsMilestone" (
     "savingsGoalId" UUID NOT NULL,
     "amount" DECIMAL(14,2) NOT NULL,
     "state" "SavingsMilestoneState" NOT NULL DEFAULT 'LOCKED',
+    "version" INTEGER NOT NULL DEFAULT 0,
     "reviewedAt" TIMESTAMPTZ(3),
     "createdAt" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
@@ -308,6 +314,7 @@ CREATE TABLE "NotificationDelivery" (
     "state" "NotificationDeliveryState" NOT NULL DEFAULT 'PENDING',
     "attempt" INTEGER NOT NULL DEFAULT 0,
     "maxAttempts" INTEGER NOT NULL DEFAULT 3,
+    "version" INTEGER NOT NULL DEFAULT 0,
     "idempotencyKey" TEXT NOT NULL,
     "dueAt" TIMESTAMPTZ(3),
     "deliveredAt" TIMESTAMPTZ(3),
@@ -343,6 +350,7 @@ CREATE TABLE "BankConnection" (
     "userId" UUID NOT NULL,
     "provider" "SyncProvider" NOT NULL DEFAULT 'MANUAL',
     "status" "SyncStatus" NOT NULL DEFAULT 'MANUAL',
+    "version" INTEGER NOT NULL DEFAULT 0,
     "externalId" TEXT,
     "lastSyncedAt" TIMESTAMPTZ(3),
     "createdAt" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -372,6 +380,7 @@ CREATE TABLE "ImportBatch" (
     "userId" UUID NOT NULL,
     "provider" "SyncProvider" NOT NULL DEFAULT 'MANUAL',
     "state" "ImportBatchState" NOT NULL DEFAULT 'CREATED',
+    "version" INTEGER NOT NULL DEFAULT 0,
     "effectiveLocalDate" DATE NOT NULL,
     "createdAt" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMPTZ(3) NOT NULL,
@@ -385,6 +394,7 @@ CREATE TABLE "ImportRow" (
     "importBatchId" UUID NOT NULL,
     "accountId" UUID,
     "state" "ImportRowState" NOT NULL DEFAULT 'PARSED',
+    "version" INTEGER NOT NULL DEFAULT 0,
     "providerTransactionId" TEXT,
     "fingerprint" TEXT NOT NULL,
     "merchant" TEXT,
@@ -789,14 +799,16 @@ ALTER TABLE "Session" ADD CONSTRAINT "Session_userId_fkey" FOREIGN KEY ("userId"
 
 -- Prisma schema language cannot express these PostgreSQL financial and workflow invariants.
 ALTER TABLE "UserSettings"
-  ADD CONSTRAINT "UserSettings_nonnegative_money" CHECK ("monthlyIncome" >= 0 AND "safetyBuffer" >= 0 AND "emergencyThreshold" >= 0);
+  ADD CONSTRAINT "UserSettings_nonnegative_money_and_version" CHECK ("monthlyIncome" >= 0 AND "safetyBuffer" >= 0 AND "emergencyThreshold" >= 0 AND "version" >= 0);
 ALTER TABLE "Account"
-  ADD CONSTRAINT "Account_savings_flags_consistent" CHECK (NOT "isProtectedSavings" OR "isSavingsAccount");
+  ADD CONSTRAINT "Account_savings_flags_consistent" CHECK (NOT "isProtectedSavings" OR "isSavingsAccount"),
+  ADD CONSTRAINT "Account_version_nonnegative" CHECK ("version" >= 0);
 ALTER TABLE "Transaction"
-  ADD CONSTRAINT "Transaction_positive_amount" CHECK ("amount" > 0);
+  ADD CONSTRAINT "Transaction_positive_amount_and_version" CHECK ("amount" > 0 AND "version" >= 0);
 ALTER TABLE "TransactionPosting"
   ADD CONSTRAINT "TransactionPosting_nonzero_amount" CHECK ("amount" <> 0),
-  ADD CONSTRAINT "TransactionPosting_confidence_bounds" CHECK ("confidence" IS NULL OR ("confidence" >= 0 AND "confidence" <= 1));
+  ADD CONSTRAINT "TransactionPosting_confidence_bounds" CHECK ("confidence" IS NULL OR ("confidence" >= 0 AND "confidence" <= 1)),
+  ADD CONSTRAINT "TransactionPosting_version_nonnegative" CHECK ("version" >= 0);
 ALTER TABLE "Budget"
   ADD CONSTRAINT "Budget_positive_limit" CHECK ("limitAmount" > 0);
 ALTER TABLE "BudgetPeriod"
@@ -810,19 +822,24 @@ ALTER TABLE "ImpulsePurchase"
   ADD CONSTRAINT "ImpulsePurchase_positive_amount" CHECK ("amount" > 0),
   ADD CONSTRAINT "ImpulsePurchase_version_and_extensions_nonnegative" CHECK ("version" >= 0 AND "extensionCount" >= 0);
 ALTER TABLE "SavingsGoal"
-  ADD CONSTRAINT "SavingsGoal_nonnegative_amounts" CHECK ("targetAmount" > 0 AND "currentAmount" >= 0);
+  ADD CONSTRAINT "SavingsGoal_nonnegative_amounts" CHECK ("targetAmount" > 0 AND "currentAmount" >= 0),
+  ADD CONSTRAINT "SavingsGoal_version_nonnegative" CHECK ("version" >= 0);
 ALTER TABLE "SavingsMilestone"
-  ADD CONSTRAINT "SavingsMilestone_positive_amount" CHECK ("amount" > 0);
+  ADD CONSTRAINT "SavingsMilestone_positive_amount_and_version" CHECK ("amount" > 0 AND "version" >= 0);
 ALTER TABLE "Notification"
   ADD CONSTRAINT "Notification_version_nonnegative" CHECK ("version" >= 0);
 ALTER TABLE "NotificationDelivery"
-  ADD CONSTRAINT "NotificationDelivery_attempt_bounds" CHECK ("attempt" >= 0 AND "maxAttempts" > 0 AND "attempt" <= "maxAttempts");
+  ADD CONSTRAINT "NotificationDelivery_attempt_bounds" CHECK ("attempt" >= 0 AND "maxAttempts" > 0 AND "attempt" <= "maxAttempts" AND "version" >= 0);
 ALTER TABLE "OutboxEvent"
   ADD CONSTRAINT "OutboxEvent_version_nonnegative" CHECK ("version" >= 0);
 ALTER TABLE "MerchantRule"
   ADD CONSTRAINT "MerchantRule_priority_and_pattern_bounds" CHECK ("priority" >= 0 AND char_length("pattern") <= 200);
 ALTER TABLE "ImportRow"
-  ADD CONSTRAINT "ImportRow_nonzero_amount" CHECK ("amount" <> 0);
+  ADD CONSTRAINT "ImportRow_nonzero_amount_and_version" CHECK ("amount" <> 0 AND "version" >= 0);
+ALTER TABLE "BankConnection"
+  ADD CONSTRAINT "BankConnection_version_nonnegative" CHECK ("version" >= 0);
+ALTER TABLE "ImportBatch"
+  ADD CONSTRAINT "ImportBatch_version_nonnegative" CHECK ("version" >= 0);
 ALTER TABLE "PaydayCycle"
   ADD CONSTRAINT "PaydayCycle_nonnegative_income_and_dates" CHECK ("incomeAmount" >= 0 AND "endDate" >= "startDate"),
   ADD CONSTRAINT "PaydayCycle_version_nonnegative" CHECK ("version" >= 0);

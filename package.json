@@ -9,6 +9,7 @@
     "typecheck": "tsc --noEmit",
     "test:unit": "vitest run --config vitest.config.ts",
     "test:integration": "vitest run tests/integration --config vitest.integration.config.ts",
+    "test:integration:db": "prisma migrate deploy && prisma migrate status && prisma db seed && prisma db seed && tsx tests/integration/schema-postgres.ts",
     "test:components": "vitest run tests/components --config vitest.components.config.ts",
     "test:e2e": "playwright test",
     "build": "next build"

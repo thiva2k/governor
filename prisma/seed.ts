@@ -9,6 +9,7 @@ const ids = {
   spending: "00000000-0000-4000-8000-000000000003",
   savings: "00000000-0000-4000-8000-000000000004",
   goal: "00000000-0000-4000-8000-000000000005",
+  clearing: "00000000-0000-4000-8000-000000000006",
 } as const;
 
 const categories = [
@@ -48,15 +49,16 @@ async function main() {
       },
     });
     for (const account of [
-      { id: ids.spending, name: "Commercial Bank spending account", bank: "Commercial Bank", accountType: "SPENDING" as const, currentBalance: "80000.00", isSpendingAccount: true },
+      { id: ids.spending, name: "Commercial Bank spending account", bank: "Commercial Bank", accountType: "SPENDING" as const, currentBalance: "25345.88", isSpendingAccount: true },
       { id: ids.savings, name: "HNB protected savings/Exit Fund", bank: "HNB", accountType: "SAVINGS" as const, currentBalance: "20000.00", isSavingsAccount: true, isProtectedSavings: true },
+      { id: ids.clearing, name: "Expense clearing ledger", accountType: "OTHER" as const, currentBalance: "0.00" },
     ]) {
       await prisma.financialAccount.upsert({ where: { id: account.id }, update: {}, create: { userId: ids.user, ...account } });
     }
     for (let index = 0; index < categories.length; index += 1) {
       const [key, name, kind, limitAmount] = categories[index]!;
       const categoryId = uuid(String(100 + index));
-      await prisma.category.upsert({ where: { userId_name: { userId: ids.user, name } }, update: {}, create: { id: categoryId, userId: ids.user, name, kind } });
+      await prisma.category.upsert({ where: { id: categoryId }, update: { name, kind }, create: { id: categoryId, userId: ids.user, name, kind } });
       await prisma.budget.upsert({ where: { userId_categoryId: { userId: ids.user, categoryId } }, update: {}, create: { id: uuid(String(200 + index)), userId: ids.user, categoryId, name: `${name} default`, limitAmount } });
       await prisma.merchantRule.upsert({ where: { id: uuid(String(300 + index)) }, update: {}, create: { id: uuid(String(300 + index)), userId: ids.user, categoryId, matchType: "CONTAINS", pattern: key.replaceAll("-", " "), priority: index } });
     }
@@ -73,6 +75,7 @@ async function main() {
       const categoryId = merchant === "Uber Eats" ? foodDelivery : null;
       await prisma.transaction.upsert({ where: { id: transactionId }, update: {}, create: { id: transactionId, userId: ids.user, kind: "EXPENSE", amount, effectiveDate: new Date("2026-08-28T00:00:00.000Z"), source: "MANUAL" } });
       await prisma.transactionPosting.upsert({ where: { id: uuid(String(700 + index)) }, update: {}, create: { id: uuid(String(700 + index)), userId: ids.user, transactionId, accountId: ids.spending, categoryId, amount, direction: "DEBIT", merchant, effectiveDate: new Date("2026-08-28T00:00:00.000Z") } });
+      await prisma.transactionPosting.upsert({ where: { id: uuid(String(800 + index)) }, update: {}, create: { id: uuid(String(800 + index)), userId: ids.user, transactionId, accountId: ids.clearing, amount, direction: "CREDIT", merchant, effectiveDate: new Date("2026-08-28T00:00:00.000Z"), notes: "Seed balancing posting" } });
     }
   } finally { await prisma.$disconnect(); }
 }

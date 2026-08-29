@@ -11,6 +11,22 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: governor_test
+          POSTGRES_USER: governor_test
+          POSTGRES_PASSWORD: governor_test
+        ports:
+          - 55432:5432
+        options: >-
+          --health-cmd "pg_isready -U governor_test -d governor_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgresql://governor_test:governor_test@127.0.0.1:55432/governor_test?schema=public
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -42,3 +58,5 @@ jobs:
         run: pnpm build
       - name: Prisma validate
         run: pnpm exec prisma validate
+      - name: PostgreSQL schema integration
+        run: pnpm test:integration:db

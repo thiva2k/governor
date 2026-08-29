@@ -99,6 +99,31 @@ describe("Governor PostgreSQL schema contract", () => {
     expect(migration).toContain('WHERE "isProtectedSavings" = true');
   });
 
+  it("gives every transition-bearing record an optimistic-concurrency version", () => {
+    for (const model of [
+      "UserSettings",
+      "Transaction",
+      "TransactionPosting",
+      "RecurringOccurrence",
+      "ImpulsePurchase",
+      "SavingsGoal",
+      "SavingsMilestone",
+      "Notification",
+      "NotificationDelivery",
+      "OutboxEvent",
+      "BankConnection",
+      "ImportBatch",
+      "ImportRow",
+      "PaydayCycle",
+    ]) {
+      const body = schema.match(new RegExp(`model\\s+${model}\\s+\\{([\\s\\S]*?)\\n\\}`))?.[1];
+      expect(body, `${model} body missing`).toMatch(/version\s+Int\s+@default\(0\)/);
+    }
+    for (const model of ["UserSettings", "Transaction", "TransactionPosting", "SavingsMilestone", "NotificationDelivery"]) {
+      expect(migration, `${model} version check missing`).toContain(`"${model}_`);
+    }
+  });
+
   it("configures idempotent TypeScript seed data for editable defaults and samples", () => {
     expect(seed).toContain('user: "00000000-0000-4000-8000-000000000001"');
     for (const value of [

@@ -47,4 +47,30 @@ Implemented the PostgreSQL/Prisma persistence contract, initial migration, deter
 ## Concerns
 
 - The financial core owns the canonical `Account` table, so Task 04 needs the intentional `AuthAccount` adapter mapping described above.
-- A disposable PostgreSQL database is still required to execute and introspect the migration and to exercise `prisma db seed` end-to-end.
+- Live migration and seed verification now uses the disposable PostgreSQL 16 test container; no production database was contacted.
+
+## Review-fix follow-up
+
+### Changes
+
+- Added `prisma/migrations/migration_lock.toml` with the PostgreSQL provider.
+- Added nonnegative CAS `version` fields and migration checks to transition-bearing `UserSettings` (emergency mode), `FinancialAccount`, `Transaction`, `TransactionPosting`, `RecurringOccurrence`, `ImpulsePurchase`, `SavingsGoal`, `SavingsMilestone`, `Notification`, `NotificationDelivery`, `OutboxEvent`, `BankConnection`, `ImportBatch`, `ImportRow`, and `PaydayCycle`.
+- Made default categories stable-ID upserts and seeded a balancing CREDIT posting to an `Expense clearing ledger` for every expense header. The spending balance is the seeded income less the sample expenses.
+- Added `tests/integration/schema-postgres.ts` and `test:integration:db`; CI now provisions PostgreSQL 16 and runs deploy/status, seed twice, and live assertions.
+
+### RED / GREEN evidence
+
+- RED: before the live integration gate could run in the sandbox, `rtk pnpm exec tsx tests/integration/schema-postgres.ts` failed with `EPERM` opening tsx's IPC pipe. This was an execution-sandbox failure, not a passing test; it was rerun through the approved localhost test-container path.
+- GREEN: `DATABASE_URL=<controller-provided test URL> rtk pnpm test:integration:db` applied `20260828_init_governor_mvp`, reported `Database schema is up to date`, ran `prisma db seed` twice, and the live assertion script exited 0.
+- GREEN: `DATABASE_URL=<controller-provided test URL> rtk pnpm exec tsx tests/integration/schema-postgres.ts` exited 0, proving defaults, partial indexes, partial-unique rejection, negative-version rejection, and zero signed balance per seeded transaction.
+- GREEN: `rtk pnpm test:integration tests/integration/schema-smoke.test.ts` covers the added transition-version contract in addition to the original offline schema/seed checks.
+
+### Review-fix commands
+
+- `DATABASE_URL=<controller-provided test URL> rtk pnpm test:integration:db` — PASS (migration deploy/status, seed twice, live database gate).
+- `rtk pnpm exec prisma validate` — PASS.
+- `DATABASE_URL=<controller-provided test URL> rtk pnpm exec tsx tests/integration/schema-postgres.ts` — PASS.
+
+### Remaining Task 04 obligation
+
+`AuthAccount` deliberately remains separate from the financial SQL `Account`; Task 04 needs a custom Auth.js adapter mapping and an integration test for that mapping.

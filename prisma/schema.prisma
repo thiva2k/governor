@@ -219,6 +219,7 @@ model UserSettings {
   safetyBuffer           Decimal       @default(0) @db.Decimal(14, 2)
   emergencyThreshold     Decimal       @default(0) @db.Decimal(14, 2)
   emergencyMode          EmergencyMode @default(OFF)
+  version                Int           @default(0)
   protectedSavingsHidden Boolean       @default(true)
   cooldownRules          Json
   createdAt              DateTime      @default(now()) @db.Timestamptz(3)
@@ -239,6 +240,7 @@ model FinancialAccount {
   isProtectedSavings Boolean              @default(false)
   syncProvider       SyncProvider         @default(MANUAL)
   syncStatus         SyncStatus           @default(MANUAL)
+  version            Int                  @default(0)
   createdAt          DateTime             @default(now()) @db.Timestamptz(3)
   updatedAt          DateTime             @updatedAt @db.Timestamptz(3)
   user               User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -279,6 +281,7 @@ model Transaction {
   effectiveDate         DateTime             @db.Date
   notes                 String?
   source                TransactionSource    @default(MANUAL)
+  version               Int                  @default(0)
   idempotencyKey        String?              @unique
   reversedAt            DateTime?            @db.Timestamptz(3)
   replacesTransactionId String?              @unique @db.Uuid
@@ -312,6 +315,7 @@ model TransactionPosting {
   manuallyReviewed      Boolean              @default(false)
   manuallyReviewedAt    DateTime?            @db.Timestamptz(3)
   status                PostingStatus        @default(CLEARED)
+  version               Int                  @default(0)
   reversed              Boolean              @default(false)
   impulseReversal       Boolean              @default(false)
   createdAt             DateTime             @default(now()) @db.Timestamptz(3)
@@ -423,6 +427,7 @@ model SavingsGoal {
   targetAmount  Decimal            @db.Decimal(14, 2)
   currentAmount Decimal            @default(0) @db.Decimal(14, 2)
   state         SavingsGoalState   @default(ACTIVE)
+  version       Int                @default(0)
   createdAt     DateTime           @default(now()) @db.Timestamptz(3)
   updatedAt     DateTime           @updatedAt @db.Timestamptz(3)
   user          User               @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -436,6 +441,7 @@ model SavingsMilestone {
   savingsGoalId String                @db.Uuid
   amount        Decimal               @db.Decimal(14, 2)
   state         SavingsMilestoneState @default(LOCKED)
+  version       Int                   @default(0)
   reviewedAt    DateTime?             @db.Timestamptz(3)
   createdAt     DateTime              @default(now()) @db.Timestamptz(3)
   savingsGoal   SavingsGoal           @relation(fields: [savingsGoalId], references: [id], onDelete: Cascade)
@@ -470,6 +476,7 @@ model NotificationDelivery {
   state          NotificationDeliveryState @default(PENDING)
   attempt        Int                       @default(0)
   maxAttempts    Int                       @default(3)
+  version        Int                       @default(0)
   idempotencyKey String                    @unique
   dueAt          DateTime?                 @db.Timestamptz(3)
   deliveredAt    DateTime?                 @db.Timestamptz(3)
@@ -506,6 +513,7 @@ model BankConnection {
   userId       String       @db.Uuid
   provider     SyncProvider @default(MANUAL)
   status       SyncStatus   @default(MANUAL)
+  version      Int          @default(0)
   externalId   String?
   lastSyncedAt DateTime?    @db.Timestamptz(3)
   createdAt    DateTime     @default(now()) @db.Timestamptz(3)
@@ -536,6 +544,7 @@ model ImportBatch {
   userId             String           @db.Uuid
   provider           SyncProvider     @default(MANUAL)
   state              ImportBatchState @default(CREATED)
+  version            Int              @default(0)
   effectiveLocalDate DateTime         @db.Date
   createdAt          DateTime         @default(now()) @db.Timestamptz(3)
   updatedAt          DateTime         @updatedAt @db.Timestamptz(3)
@@ -550,6 +559,7 @@ model ImportRow {
   importBatchId         String            @db.Uuid
   accountId             String?           @db.Uuid
   state                 ImportRowState    @default(PARSED)
+  version               Int               @default(0)
   providerTransactionId String?
   fingerprint           String
   merchant              String?
