@@ -23,6 +23,8 @@ const categoryKeys = {
   },
 } as const;
 
+const unreviewedPosting = { userId: ids.owner, categoryId: null, manuallyReviewed: false } as const;
+
 describe("merchant rule categorization", () => {
   it("normalizes Unicode merchant text and fails closed for empty values", () => {
     expect(normalizeMerchant("  Café—UBER!   Eats ")).toBe("cafe uber eats");
@@ -36,7 +38,7 @@ describe("merchant rule categorization", () => {
       { id: ids.ruleA, userId: ids.owner, categoryId: ids.foodDelivery, categoryUserId: ids.owner, matchType: "EXACT" as const, pattern: "Uber Eats", priority: 9, isEnabled: true, createdAt: "2026-12-01T00:00:00.000Z" },
     ];
 
-    expect(categorizeMerchant({ userId: ids.owner, merchant: "Über Eats", rules: [...rules].reverse(), categoryKeys })).toEqual({
+    expect(categorizeMerchant({ userId: ids.owner, merchant: "Über Eats", rules: [...rules].reverse(), categoryKeys, posting: unreviewedPosting })).toEqual({
       ruleId: ids.ruleA,
       categoryId: ids.foodDelivery,
       matchType: "EXACT",
@@ -48,12 +50,21 @@ describe("merchant rule categorization", () => {
       { ...rules[1], id: ids.ruleA, priority: 1, createdAt: "2026-03-01T00:00:00.000Z" },
       { ...rules[1], id: ids.ruleB, priority: 1, createdAt: "2026-01-01T00:00:00.000Z" },
     ];
-    expect(categorizeMerchant({ userId: ids.owner, merchant: "Uber trip", rules: [...sameType].reverse(), categoryKeys })?.ruleId).toBe(ids.ruleB);
+    expect(categorizeMerchant({ userId: ids.owner, merchant: "Uber trip", rules: [...sameType].reverse(), categoryKeys, posting: unreviewedPosting })?.ruleId).toBe(ids.ruleB);
+
+    const offsetOrdered = [
+      { ...rules[1], id: ids.ruleA, categoryId: ids.foodDelivery, createdAt: "2026-01-01T00:00:00-10:00" },
+      { ...rules[1], id: ids.ruleB, categoryId: ids.subscriptions, createdAt: "2026-01-01T09:00:00+10:00" },
+    ];
+    expect(categorizeMerchant({ userId: ids.owner, merchant: "Uber", rules: offsetOrdered, categoryKeys, posting: unreviewedPosting })?.ruleId).toBe(ids.ruleB);
+    expect(categorizeMerchant({ userId: ids.owner, merchant: "Uber", rules: [{ ...rules[1], createdAt: "invalid" }], categoryKeys, posting: unreviewedPosting })).toEqual({
+      ruleId: null, categoryId: ids.transport, matchType: "FALLBACK", confidence: "0.5000",
+    });
   });
 
   it("accepts only enabled owner-scoped rule/category snapshots and supports explicit uncategorized rules", () => {
     const rule = { id: ids.ruleA, userId: ids.owner, categoryId: ids.transport, categoryUserId: ids.owner, matchType: "EXACT" as const, pattern: "Uber", priority: 0, isEnabled: true, createdAt: "2026-01-01T00:00:00.000Z" };
-    expect(categorizeMerchant({ userId: ids.owner, merchant: "Uber", rules: [{ ...rule, userId: ids.otherOwner }, { ...rule, categoryUserId: ids.otherOwner }, { ...rule, isEnabled: false }, { ...rule, categoryId: null, categoryUserId: null }], categoryKeys })).toEqual({
+    expect(categorizeMerchant({ userId: ids.owner, merchant: "Uber", rules: [{ ...rule, userId: ids.otherOwner }, { ...rule, categoryUserId: ids.otherOwner }, { ...rule, isEnabled: false }, { ...rule, categoryId: null, categoryUserId: null }], categoryKeys, posting: unreviewedPosting })).toEqual({
       ruleId: ids.ruleA,
       categoryId: null,
       matchType: "EXACT",
@@ -62,22 +73,36 @@ describe("merchant rule categorization", () => {
   });
 
   it("rejects unsafe regex constructs and fails closed for unsafe or invalid regex rules", () => {
-    for (const pattern of ["(?=uber)", "(uber)\\1", "(a+)+", "a{2,}{3}", "a".repeat(201), "["]) {
+    for (const pattern of ["(?=uber)", "(uber)\\1", "(a+)+", "a{2,}{3}", "a*a*a*a*a*a*b", "(a|aa)*", "a+", "a".repeat(201), "["]) {
       expect(validateSafeRegex(pattern)).toBe(false);
     }
-    expect(validateSafeRegex("uber\\s+(?:eats|one)")).toBe(true);
+    expect(validateSafeRegex("^uber[ -]eats$|^lyft$")).toBe(true);
 
     expect(categorizeMerchant({
       userId: ids.owner,
       merchant: "Uber Eats",
       rules: [{ id: ids.ruleA, userId: ids.owner, categoryId: ids.foodDelivery, categoryUserId: ids.owner, matchType: "REGEX", pattern: "(uber+)+", priority: 0, isEnabled: true, createdAt: "2026-01-01T00:00:00.000Z" }],
       categoryKeys,
+      posting: unreviewedPosting,
     })).toEqual({ ruleId: null, categoryId: ids.foodDelivery, matchType: "FALLBACK", confidence: "0.5000" });
   });
 
   it("uses deterministic owner-scoped fallback category keys with Uber Eats before Uber", () => {
-    expect(categorizeMerchant({ userId: ids.owner, merchant: "UBER Eats Colombo", rules: [], categoryKeys })).toEqual({ ruleId: null, categoryId: ids.foodDelivery, matchType: "FALLBACK", confidence: "0.5000" });
-    expect(categorizeMerchant({ userId: ids.owner, merchant: "Uber One", rules: [], categoryKeys })).toEqual({ ruleId: null, categoryId: ids.subscriptions, matchType: "FALLBACK", confidence: "0.5000" });
-    expect(categorizeMerchant({ userId: ids.owner, merchant: "OpenAI ChatGPT", rules: [], categoryKeys: { ...categoryKeys, userId: ids.otherOwner } })).toBeNull();
+    expect(categorizeMerchant({ userId: ids.owner, merchant: "UBER Eats Colombo", rules: [], categoryKeys, posting: unreviewedPosting })).toEqual({ ruleId: null, categoryId: ids.foodDelivery, matchType: "FALLBACK", confidence: "0.5000" });
+    expect(categorizeMerchant({ userId: ids.owner, merchant: "Uber One", rules: [], categoryKeys, posting: unreviewedPosting })).toEqual({ ruleId: null, categoryId: ids.subscriptions, matchType: "FALLBACK", confidence: "0.5000" });
+    expect(categorizeMerchant({ userId: ids.owner, merchant: "OpenAI ChatGPT", rules: [], categoryKeys: { ...categoryKeys, userId: ids.otherOwner }, posting: unreviewedPosting })).toBeNull();
+  });
+
+  it("uses the trusted manual-review snapshot before every rule or fallback", () => {
+    const manualPosting = { userId: ids.owner, categoryId: ids.transport, manuallyReviewed: true } as const;
+    expect(categorizeMerchant({
+      userId: ids.owner,
+      merchant: "Uber Eats",
+      rules: [{ id: ids.ruleA, userId: ids.owner, categoryId: ids.foodDelivery, categoryUserId: ids.owner, matchType: "EXACT", pattern: "Uber Eats", priority: 0, isEnabled: true, createdAt: "2026-01-01T00:00:00.000Z" }],
+      categoryKeys,
+      posting: manualPosting,
+    })).toEqual({ ruleId: null, categoryId: ids.transport, matchType: "MANUAL", confidence: "1.0000" });
+    expect(categorizeMerchant({ userId: ids.owner, merchant: "Uber", rules: [], categoryKeys, posting: { ...manualPosting, userId: ids.otherOwner } })).toBeNull();
+    expect(categorizeMerchant({ userId: ids.owner, merchant: "Uber", rules: [], categoryKeys, posting: { ...manualPosting, categoryId: null } })).toEqual({ ruleId: null, categoryId: null, matchType: "MANUAL", confidence: "1.0000" });
   });
 });

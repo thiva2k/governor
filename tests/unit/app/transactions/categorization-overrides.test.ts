@@ -22,6 +22,7 @@ const input = {
 const snapshot = {
   posting: { id: ids.posting, userId: ids.owner, categoryId: null, version: 4, manuallyReviewed: false, manuallyReviewedAt: null },
   category: { id: ids.category, userId: ids.owner },
+  priorOverride: null,
 } as const;
 
 describe("manual transaction categorization overrides", () => {
@@ -41,12 +42,21 @@ describe("manual transaction categorization overrides", () => {
     expect(JSON.stringify(command)).not.toContain("accountId");
   });
 
-  it("is deterministic on idempotent retry and returns a no-event noop for an equivalent reviewed classification", () => {
+  it("replays a persisted matching idempotency outcome before stale-version checks without new writes", () => {
     expect(createCategoryOverrideCommand(input, snapshot)).toEqual(createCategoryOverrideCommand(input, snapshot));
     expect(createCategoryOverrideCommand(input, {
       ...snapshot,
-      posting: { ...snapshot.posting, categoryId: ids.category, manuallyReviewed: true, manuallyReviewedAt: input.reviewedAt },
-    })).toEqual({ kind: "NOOP", reason: "ALREADY_REVIEWED", postingId: ids.posting, idempotencyKey: input.idempotencyKey });
+      posting: { ...snapshot.posting, categoryId: ids.category, version: 5, manuallyReviewed: true, manuallyReviewedAt: input.reviewedAt },
+      priorOverride: { userId: ids.owner, postingId: ids.posting, categoryId: ids.category, idempotencyKey: input.idempotencyKey, reason: input.reason, reviewedAt: input.reviewedAt, outboxKey: input.idempotencyKey },
+    })).toEqual({ kind: "REPLAY", postingId: ids.posting, idempotencyKey: input.idempotencyKey, outboxKey: input.idempotencyKey, posting: null, audit: null, outbox: null });
+    expect(() => createCategoryOverrideCommand({ ...input, reason: "Different request" }, {
+      ...snapshot,
+      priorOverride: { userId: ids.owner, postingId: ids.posting, categoryId: ids.category, idempotencyKey: input.idempotencyKey, reason: input.reason, reviewedAt: input.reviewedAt, outboxKey: input.idempotencyKey },
+    })).toThrow("idempotency");
+    expect(() => createCategoryOverrideCommand({ ...input, userId: ids.otherOwner }, {
+      ...snapshot,
+      priorOverride: { userId: ids.owner, postingId: ids.posting, categoryId: ids.category, idempotencyKey: input.idempotencyKey, reason: input.reason, reviewedAt: input.reviewedAt, outboxKey: input.idempotencyKey },
+    })).toThrow("idempotency");
   });
 
   it("fails closed for stale, cross-owner, malformed, and incomplete override requests", () => {
