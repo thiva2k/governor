@@ -52,7 +52,7 @@ export async function getRecurringPageData(userId: string, now = new Date()) {
   const rows = await getPrisma().recurringExpense.findMany({ where: { userId }, include: { occurrences: { where: { dueDate: { gte: now } }, orderBy: { dueDate: "asc" }, take: 2 } }, orderBy: { dueDay: "asc" } });
   const relevant = rows.flatMap((row) => row.occurrences.map((occurrence) => ({ amount: occurrence.amountDue.minus(occurrence.amountPaid).toFixed(2), dueDate: occurrence.dueDate, state: occurrence.state })));
   return Object.freeze({
-    recurring: Object.freeze(rows.map((row) => Object.freeze({ id: row.id, name: row.name, amount: row.amount.toFixed(2), priority: row.priority, dueDay: row.dueDay, isEnabled: row.isEnabled, isOneOff: row.isOneOff, occurrences: Object.freeze(row.occurrences.map((occurrence) => Object.freeze({ id: occurrence.id, dueDate: dateOnly(occurrence.dueDate), amountDue: occurrence.amountDue.toFixed(2), amountPaid: occurrence.amountPaid.toFixed(2), state: occurrence.state, version: occurrence.version }))) }))),
+    recurring: Object.freeze(rows.map((row) => Object.freeze({ id: row.id, categoryId: row.categoryId, name: row.name, amount: row.amount.toFixed(2), priority: row.priority, dueDay: row.dueDay, isEnabled: row.isEnabled, isOneOff: row.isOneOff, occurrences: Object.freeze(row.occurrences.map((occurrence) => Object.freeze({ id: occurrence.id, dueDate: dateOnly(occurrence.dueDate), amountDue: occurrence.amountDue.toFixed(2), amountPaid: occurrence.amountPaid.toFixed(2), state: occurrence.state, version: occurrence.version }))) }))),
     next7Days: sum(relevant.filter((item) => item.dueDate.getTime() <= now.getTime() + 7 * 86_400_000 && !["PAID", "SKIPPED", "CANCELLED"].includes(item.state)).map((item) => item.amount)),
     next30Days: sum(relevant.filter((item) => item.dueDate.getTime() <= now.getTime() + 30 * 86_400_000 && !["PAID", "SKIPPED", "CANCELLED"].includes(item.state)).map((item) => item.amount)),
   });
@@ -69,12 +69,24 @@ export async function getPaydayPageData(userId: string) {
 }
 
 export async function getCheckinPageData(userId: string, now = new Date()) {
-  const today = dateOnly(now);
-  const record = await getPrisma().financialCheckin.findFirst({ where: { userId, effectiveLocalDate: new Date(`${today}T00:00:00.000Z`) }, select: { followedPlan: true, reason: true, notes: true, submittedAt: true } });
+  const prisma = getPrisma();
+  const settings = await prisma.userSettings.findUnique({ where: { userId }, select: { timeZone: true } });
+  const today = localDateInZone(now, settings?.timeZone ?? "Asia/Colombo");
+  const record = await prisma.financialCheckin.findFirst({ where: { userId, effectiveLocalDate: new Date(`${today}T00:00:00.000Z`) }, select: { followedPlan: true, reason: true, notes: true, submittedAt: true } });
   return record === null ? null : Object.freeze({ followedPlan: record.followedPlan, reason: record.reason, notes: record.notes, submittedAt: record.submittedAt.toISOString() });
 }
 
 export async function getAccountsPageData(userId: string) {
   const rows = await getPrisma().financialAccount.findMany({ where: { userId }, orderBy: [{ isSpendingAccount: "desc" }, { name: "asc" }], select: { id: true, name: true, bank: true, accountType: true, currentBalance: true, isSpendingAccount: true, isSavingsAccount: true, isProtectedSavings: true, syncProvider: true, syncStatus: true, version: true } });
   return Object.freeze(rows.map((row) => Object.freeze({ ...row, currentBalance: row.currentBalance.toFixed(2) })));
+}
+
+export async function getActiveCategories(userId: string) {
+  const rows = await getPrisma().category.findMany({ where: { userId, isArchived: false }, orderBy: { name: "asc" }, select: { id: true, name: true } });
+  return Object.freeze(rows.map((row) => Object.freeze(row)));
+}
+
+function localDateInZone(value: Date, zone: string): string {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(value).filter((part) => part.type !== "literal").map((part) => [part.type, part.value]));
+  return `${parts.year}-${parts.month}-${parts.day}`;
 }
