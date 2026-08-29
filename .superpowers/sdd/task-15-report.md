@@ -1,5 +1,18 @@
 # Task 15 report — PWA shell and safe offline baseline
 
+## Security correction (2026-08-29)
+
+- RED commit: `cfee79a` — `test(task15): cover worker fetch and push bounds`. The new CSP assertion failed because `connect-src 'none'` prevented the worker's same-origin `fetch()` calls; the behavioral worker harness showed oversized push `url` and `icon` values reached notification output.
+- GREEN commit: `f48ec18` — `fix(task15): permit worker fetches and bound push routes`. The `/sw.js` CSP now uses `connect-src 'self'` while retaining its self-only script/default directives, `object-src 'none'`, `base-uri 'none'`, and no-store response policy. Push route values are rejected above 512 characters and icon values above 256 characters before any `URL` parsing. Invalid, external, or oversized routes fall back to `/`; invalid icons fall back to the Governor 192px icon.
+- Fresh correction gates:
+  - focused policy test — 5 passed;
+  - focused PWA components — 3 passed;
+  - full unit suite — 20 files, 133 tests passed;
+  - full component suite — 3 files, 3 tests passed;
+  - TypeScript — no errors;
+  - ESLint — 0 errors, 37 generated-Prisma warnings;
+  - Prisma schema validation — valid.
+
 ## Scope delivered
 
 - Added install metadata, final RGB PNG icons, Apple touch icon, and the supplied full-bleed `governor-master-v2.png` as the auditable source asset.
@@ -25,7 +38,7 @@
 
 ## Final verification
 
-- `rtk pnpm test:unit` — 20 files, 131 tests passed.
+- `rtk pnpm test:unit` — originally 20 files, 131 tests passed; correction rerun: 20 files, 133 tests passed.
 - `rtk pnpm test:components` — 3 files, 3 tests passed.
 - `rtk tsc --noEmit` — no errors.
 - `rtk lint .` — 0 errors; 37 pre-existing/generated-Prisma warnings.
