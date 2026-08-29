@@ -66,3 +66,12 @@ Plan: `docs/superpowers/plans/2026-08-28-governor-mvp.md`
 - Gates passed: 109 unit tests, 11 focused payday/savings tests, typecheck, Prisma validation, lint with zero errors, and production webpack build.
 - Workflow invariants: explicit versioned payday states, exact allocation guard/reservations, retry-safe atomic plans, manual ordered milestone confirmation, final goal completion only from a complete trusted snapshot, and protected-savings visibility isolated from financial values.
 - Task 09 is next: recurring occurrences, budget interventions, and emergency-mode policy.
+
+## 2026-08-29 Task 09 accepted
+
+- Initial TDD/report commits: `d653c1c9918d7ff730cea3e238f3ffa11121844c`, `6af4762`, `6737112`, `e077792`.
+- Correction commits: `53451bf`, `8f3fee6`, `b0d4973`, `06acd49`, `d8bb70c`, `5173923`, `1ea0dcb`, `a22a111`.
+- Independent Terra final review: APPROVED after eliminating caller-trusted compatibility paths, requiring authoritative occurrence history/IDs, making recurring payment output an explicit non-persistent ledger handoff, and aligning Emergency Mode recovery with the approved strict-above design.
+- Gates passed: 119 unit tests, 10 focused recurring/budget/emergency tests, focused integration contract, full live PostgreSQL integration (8 passed, 1 intentionally skipped), Prisma migration deployment/validation, typecheck, lint with zero errors, and production webpack build.
+- Financial invariants: exact partial-payment totals/residuals, one-off and monthly idempotency, leap-safe month end, refund-aware cleared budget usage, 70/85/100 threshold crossings, factual overspending interventions, and owner/version-scoped Emergency Mode recommendations.
+- Task 10 is in correction review while Task 11 CSV import is completing in an isolated worktree.
