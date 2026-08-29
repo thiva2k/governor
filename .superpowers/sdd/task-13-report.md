@@ -47,3 +47,10 @@ Additional RED/GREEN commits following reviewer feedback:
 - `1198d04` / `cb20418` — RED/GREEN for rejecting class-instance payloads in addition to non-finite, deep, oversized, credential-bearing, and non-template payloads.
 
 Correction verification reran against a fresh disposable PostgreSQL 16 database: migration deploy/status, double seed, database schema gate, full integration suite (11 passed, 1 skipped), Prisma validation, typecheck, lint (0 errors; generated warnings only), unit suite, and production build.
+
+## Final CAS correction
+
+- `b6d0440f7d58cf3bfefd1cdbabbd60b2fc74dc9d` — RED coverage for retry-managed `FAILED` stale callbacks and forged/max-attempt dispatch completion inputs.
+- `60b295e4f1a5c9240d946e7e6675ecfdcbfde840` — GREEN completion guard. `FAILED` delivery/outbox states now return retry-managed noops for stale callbacks; only explicit retry/dead-letter transitions remain. Completion uses the same relational owner/aggregate/delivery/callback guard as dispatch, verifies request idempotency, notification expected state/version, and refuses `attempt >= maxAttempts`.
+
+Final verification used a fresh PostgreSQL 16 container: migrations deployed and current, seed ran twice, Prisma validation and typecheck passed, lint had 0 errors (generated warnings only), 134 unit tests passed, integration had 11 passed/1 skipped, and the production build passed.
