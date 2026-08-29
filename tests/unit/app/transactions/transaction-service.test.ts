@@ -157,11 +157,55 @@ describe("transaction write commands", () => {
       nextState: "POSTED",
     });
 
-    expect(command.header).toMatchObject({ id: "transaction-1", kind: "EXPENSE", state: "POSTED", amount: "30.00", currency: "LKR", effectiveDate: "2026-08-29", idempotencyKey: "post-header" });
+    expect(command.header).toEqual({ operation: "PATCH", id: "transaction-1", userId: "user-1", state: "POSTED", expectedVersion: 4, nextVersion: 5 });
     expect(command.compareAndSet).toEqual([
       expect.objectContaining({ aggregate: "transaction", id: "transaction-1", userId: "user-1", expectedVersion: 4, nextVersion: 5, nextState: "POSTED" }),
     ]);
     expect(command.audit.payload).toEqual({ transactionId: "transaction-1", previousState: "PENDING", nextState: "POSTED", expectedVersion: 4, nextVersion: 5 });
+  });
+
+  it("preserves the creation idempotency key while deduplicating transition retries in an atomic outbox descriptor", () => {
+    const create = createTransactionWriteCommand({
+      userId: "user-1",
+      idempotencyKey: "creation-key",
+      transaction: {
+        id: "transaction-1",
+        kind: "EXPENSE",
+        state: "PENDING",
+        amount: "30.00",
+        currency: "LKR",
+        effectiveDate: "2026-08-29",
+        expectedVersion: 0,
+      },
+      postings: balancedPostings,
+    });
+    const transitionInput = {
+      userId: "user-1",
+      idempotencyKey: "post-request-key",
+      transaction: {
+        id: "transaction-1",
+        kind: "EXPENSE",
+        state: "PENDING",
+        amount: "30.00",
+        currency: "LKR",
+        effectiveDate: "2026-08-29",
+        expectedVersion: 4,
+      },
+      nextState: "POSTED" as const,
+    };
+    const first = createTransactionStateTransitionCommand(transitionInput);
+    const retry = createTransactionStateTransitionCommand(transitionInput);
+
+    expect(create.header).toMatchObject({ operation: "CREATE", idempotencyKey: "creation-key" });
+    expect(first.header).toEqual({ operation: "PATCH", id: "transaction-1", userId: "user-1", state: "POSTED", expectedVersion: 4, nextVersion: 5 });
+    expect(first.header).not.toHaveProperty("idempotencyKey");
+    expect(first.outbox).toMatchObject({
+      type: "transaction.state_changed",
+      idempotencyKey: "post-request-key",
+      idempotency: { uniqueConstraint: "OutboxEvent.idempotencyKey", key: "post-request-key" },
+    });
+    expect(retry).toEqual(first);
+    expect(first.header.operation).toBe("PATCH");
   });
 
   it("requires matching reversal versions and guards every parent posting with user/version/reversed CAS", () => {
