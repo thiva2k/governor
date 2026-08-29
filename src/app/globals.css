@@ -2,7 +2,7 @@
 @import "../lib/theme/tokens.css";
 
 :root {
-  color-scheme: light;
+  color-scheme: light dark;
   color: var(--foreground);
   background: var(--background);
 }
@@ -54,25 +54,25 @@ body {
 }
 
 .bottom-nav-item.is-active {
-  color: #0b5263;
+  color: var(--link);
 }
 
 .bottom-nav-add {
-  background: #0b1f3a;
+  background: var(--hero);
   border-radius: 9999px;
-  color: #f8fafc;
+  color: var(--hero-foreground);
   margin: 0 0.25rem;
 }
 
 .bottom-nav-add.is-active {
-  background: #064e5d;
+  background: var(--primary-foreground);
 }
 
 .install-banner {
-  background: #0b1f3a;
+  background: var(--hero);
   border-radius: 0.75rem;
   bottom: calc(5.25rem + env(safe-area-inset-bottom));
-  color: #f8fafc;
+  color: var(--hero-foreground);
   left: max(0.75rem, env(safe-area-inset-left));
   max-width: 24rem;
   padding: 0.875rem;
@@ -120,7 +120,7 @@ input:focus-visible,
 select:focus-visible,
 textarea:focus-visible,
 a:focus-visible {
-  outline: 3px solid #0891b2;
+  outline: 3px solid var(--focus);
   outline-offset: 3px;
 }
 
@@ -150,7 +150,7 @@ fieldset:disabled {
 .budget-row h2,
 .recurring-list h2,
 .account-list h2 {
-  color: #0b1f3a;
+  color: var(--card-foreground);
   font-weight: 700;
   letter-spacing: -0.02em;
   margin: 0;
@@ -172,7 +172,7 @@ fieldset:disabled {
 }
 
 .eyebrow {
-  color: #45606b;
+  color: var(--muted-foreground);
   font-size: 0.6875rem;
   font-weight: 800;
   letter-spacing: 0.12em;
@@ -181,10 +181,10 @@ fieldset:disabled {
 }
 
 .safe-hero {
-  background: #0b1f3a;
-  border: 1px solid #163b61;
+  background: var(--hero);
+  border: 1px solid var(--hero-border);
   border-radius: var(--radius-md);
-  color: #f8fafc;
+  color: var(--hero-foreground);
   display: grid;
   gap: 0.375rem;
   padding: 1.25rem;
@@ -193,7 +193,7 @@ fieldset:disabled {
 .safe-hero h2,
 .safe-hero p,
 .safe-hero .eyebrow {
-  color: #e0f2fe;
+  color: var(--hero-foreground);
 }
 
 .money-display,
@@ -202,13 +202,13 @@ fieldset:disabled {
 .review-totals dd,
 .account-list data,
 .transaction-list data {
-  color: #0b1f3a;
+  color: var(--card-foreground);
   font-variant-numeric: tabular-nums;
   font-weight: 750;
 }
 
 .safe-hero .money-display {
-  color: #ecfeff;
+  color: var(--hero-foreground);
   font-size: clamp(2.25rem, 11vw, 3.4rem);
   letter-spacing: -0.055em;
   line-height: 0.95;
@@ -240,7 +240,7 @@ fieldset:disabled {
 .transaction-list li,
 .recurring-list li,
 .account-list li,
-.compact-list li,
+.compact-list > li,
 .category-totals > div {
   align-items: center;
   display: flex;
@@ -251,15 +251,15 @@ fieldset:disabled {
 .section-heading a,
 .section-panel a:not(.primary-action),
 .fact-grid a {
-  color: #0b6174;
+  color: var(--link);
   font-size: 0.875rem;
   font-weight: 700;
 }
 
 .fact-notice {
-  background: #fff7e6;
-  border-left: 4px solid #d97706;
-  color: #78350f;
+  background: var(--notice);
+  border-left: 4px solid var(--notice-border);
+  color: var(--notice-foreground);
   font-size: 0.9375rem;
   margin: 0;
   padding: 0.75rem 0.875rem;
@@ -285,10 +285,10 @@ fieldset:disabled {
 .primary-action,
 button:not(.install-action):not(.install-dismiss) {
   align-items: center;
-  background: #0b5263;
-  border: 1px solid #0b5263;
+  background: var(--primary);
+  border: 1px solid var(--primary);
   border-radius: var(--radius-sm);
-  color: #f8fafc;
+  color: var(--primary-foreground);
   display: inline-flex;
   font-size: 0.9375rem;
   font-weight: 750;
@@ -305,7 +305,7 @@ button:not(.install-action):not(.install-dismiss) {
 }
 
 .inline-actions > a:not(.primary-action) {
-  color: #0b6174;
+  color: var(--link);
   font-weight: 700;
 }
 
@@ -323,13 +323,13 @@ button:not(.install-action):not(.install-dismiss) {
   padding: 0;
 }
 
-.compact-list li {
+.compact-list > li {
   border-bottom: 1px solid var(--border);
   font-size: 0.875rem;
   padding-bottom: 0.625rem;
 }
 
-.compact-list li:last-child {
+.compact-list > li:last-child {
   border-bottom: 0;
   padding-bottom: 0;
 }
@@ -342,7 +342,7 @@ button:not(.install-action):not(.install-dismiss) {
 }
 
 .compact-list small {
-  color: #0b6174;
+  color: var(--priority);
   display: block;
   font-size: 0.6875rem;
   font-weight: 800;
@@ -359,26 +359,123 @@ button:not(.install-action):not(.install-dismiss) {
   padding: 1rem;
 }
 
-.budget-row > p:last-child {
+.budget-row > p:nth-of-type(2) {
   grid-column: 1 / -1;
 }
 
-.budget-row h2 {
+.budget-row h2,
+.budget-row h3 {
   font-size: 1rem;
+  margin: 0;
 }
 
 .budget-row > p {
   font-size: 0.875rem;
 }
 
+.budget-card-heading {
+  min-width: 0;
+}
+
+.budget-amount,
+.budget-percent {
+  font-variant-numeric: tabular-nums;
+  font-weight: 750;
+  text-align: right;
+}
+
+.budget-percent {
+  color: var(--muted-foreground);
+  grid-column: 1 / -1;
+  text-align: left;
+}
+
+.budget-options {
+  border-top: 1px solid var(--border);
+  display: grid;
+  gap: 0.375rem;
+  grid-column: 1 / -1;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  list-style: none;
+  margin: 0.25rem 0 0;
+  padding: 0.625rem 0 0;
+}
+
+.budget-options a {
+  align-items: center;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--link);
+  display: flex;
+  font-size: 0.75rem;
+  font-weight: 700;
+  justify-content: center;
+  min-height: 2.75rem;
+  padding: 0.375rem;
+  text-align: center;
+  text-decoration: none;
+}
+
+.goal-progress {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.goal-progress-bar {
+  accent-color: var(--primary);
+  height: 0.75rem;
+  width: 100%;
+}
+
+.progress-copy {
+  font-variant-numeric: tabular-nums;
+  font-weight: 750;
+}
+
+.checkin-facts {
+  display: grid;
+  gap: 0.625rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 0;
+}
+
+.checkin-facts > div {
+  background: var(--muted);
+  border-radius: var(--radius-sm);
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.75rem;
+}
+
+.checkin-facts dt {
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+}
+
+.checkin-facts dd {
+  color: var(--card-foreground);
+  font-variant-numeric: tabular-nums;
+  font-weight: 750;
+  margin: 0;
+}
+
+.checkin-budgets {
+  display: grid;
+  gap: 0.375rem;
+}
+
+.checkin-budgets p:not(.eyebrow) {
+  font-variant-numeric: tabular-nums;
+}
+
 .priority-row {
-  border-color: #0b6174;
-  box-shadow: inset 3px 0 #0b6174;
+  border-color: var(--priority);
+  box-shadow: inset 3px 0 var(--priority);
 }
 
 .priority-label,
 .status-chip {
-  color: #0b6174;
+  color: var(--priority);
   font-size: 0.6875rem;
   font-weight: 800;
   letter-spacing: 0.08em;
@@ -386,7 +483,7 @@ button:not(.install-action):not(.install-dismiss) {
 }
 
 .attention-copy {
-  color: #9a3412 !important;
+  color: var(--attention) !important;
   font-weight: 700;
 }
 
@@ -421,7 +518,7 @@ button:not(.install-action):not(.install-dismiss) {
   background: var(--card);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-  color: #0b1f3a;
+  color: var(--card-foreground);
   display: flex;
   justify-content: space-between;
   min-height: 3.25rem;
@@ -482,7 +579,7 @@ button:not(.install-action):not(.install-dismiss) {
 }
 
 .insight-list li::before {
-  color: #0b6174;
+  color: var(--priority);
   content: counter(insight);
   counter-increment: insight;
   font-size: 0.75rem;
@@ -499,7 +596,7 @@ fieldset {
 }
 
 label {
-  color: #1e3a4c;
+  color: var(--card-foreground);
   display: grid;
   font-size: 0.875rem;
   font-weight: 700;
@@ -509,10 +606,10 @@ label {
 input,
 select,
 textarea {
-  background: #fff;
-  border: 1px solid #9fb2bd;
+  background: var(--input);
+  border: 1px solid var(--input-border);
   border-radius: var(--radius-sm);
-  color: #0b1f3a;
+  color: var(--card-foreground);
   min-height: 2.75rem;
   padding: 0.625rem 0.75rem;
 }
@@ -524,7 +621,7 @@ textarea {
 
 .skeleton {
   animation: pulse 1.4s ease-in-out infinite;
-  background: #dce7eb;
+  background: var(--skeleton);
   border-radius: var(--radius-sm);
 }
 
@@ -550,12 +647,12 @@ textarea {
 }
 
 .install-action {
-  background: #f8fafc;
-  color: #0b1f3a;
+  background: var(--hero-foreground);
+  color: var(--hero);
 }
 
 .install-dismiss {
   background: transparent;
-  border: 1px solid #94a3b8;
-  color: #f8fafc;
+  border: 1px solid var(--input-border);
+  color: var(--hero-foreground);
 }

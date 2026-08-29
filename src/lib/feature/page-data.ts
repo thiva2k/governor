@@ -1,6 +1,7 @@
 import "server-only";
 
 import { MoneyValue } from "../domain/money";
+import { budgetDisplay } from "../domain/budget";
 import { LocalDate } from "../domain/time";
 import { getPrisma } from "../prisma";
 
@@ -43,7 +44,8 @@ export async function getBudgetPageData(userId: string, now = new Date()) {
   }
   return Object.freeze(budgets.map((budget) => {
     const version = (budget as { readonly version?: unknown }).version;
-    return Object.freeze({ id: budget.id, name: budget.category.name, limitAmount: budget.limitAmount.toFixed(2), version: typeof version === "number" ? version : 0, spentAmount: sum(totals.get(budget.category.name) ?? []), priority: budget.category.name === "Food Delivery" });
+    const spentAmount = sum(totals.get(budget.category.name) ?? []);
+    return Object.freeze({ id: budget.id, name: budget.category.name, limitAmount: budget.limitAmount.toFixed(2), version: typeof version === "number" ? version : 0, spentAmount, priority: budget.category.name === "Food Delivery", ...budgetDisplay(spentAmount, budget.limitAmount.toFixed(2)) });
   }));
 }
 
