@@ -49,7 +49,8 @@ const CURRENCY_PATTERN = /^[A-Z]{3}$/;
 const EXACT_MONEY_PATTERN = /^-?(?:0|[1-9]\d*)\.\d{2}$/;
 const CANONICAL_UTC_INSTANT_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 const PROTOTYPE_POLLUTION_KEY_PATTERN = /^(?:__proto__|constructor|prototype)$/i;
-const SECRET_PATTERN = /(?:access|api|auth(?:orization)?|bearer|card[_-]?pin|client|credential|id|otp|pass(?:word|code)?|pin|private|refresh|secret|session|token)[_-]?(?:key|token|secret)?/i;
+const SECRET_METADATA_KEY_PATTERN = /^(?:access(?:[_-]?token)?|api[_-]?key|auth(?:orization|[_-]?token)?|bearer|card[_-]?pin|client[_-]?secret|credential(?:s)?|id[_-]?token|otp|pass(?:word|code)|pin|private[_-]?key|refresh[_-]?token|secret(?:[_-]?key)?|session[_-]?token|token)$/i;
+const SECRET_VALUE_PATTERN = /(?:^bearer\s+|(?:access|api|auth|private|refresh|secret|session)[_-]?(?:key|token|secret)\s*[:=]|password\s*[:=]|(?:card[_-]?)?pin\s*[:=]|otp\s*[:=])/i;
 const MAX_METADATA_DEPTH = 3;
 const MAX_METADATA_BYTES = 4_096;
 
@@ -124,7 +125,7 @@ function sanitizeJsonObject(value: Record<string, unknown>, depth: number): Safe
       key.length === 0 ||
       key.length > 100 ||
       PROTOTYPE_POLLUTION_KEY_PATTERN.test(key) ||
-      SECRET_PATTERN.test(key)
+      SECRET_METADATA_KEY_PATTERN.test(key)
     ) {
       throw new TypeError("metadata contains a prohibited secret-like field");
     }
@@ -135,7 +136,7 @@ function sanitizeJsonObject(value: Record<string, unknown>, depth: number): Safe
 
 function sanitizeJsonValue(value: unknown, depth: number): SafeJsonValue {
   if (typeof value === "string") {
-    if (value.length > 1_000 || SECRET_PATTERN.test(value)) {
+    if (value.length > 1_000 || SECRET_VALUE_PATTERN.test(value)) {
       throw new TypeError("metadata contains a prohibited secret-like value");
     }
     return value;
