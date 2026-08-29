@@ -10,6 +10,27 @@ const posting = z.object({ id: z.string().min(1), userId: id, categoryId: id.nul
 const trustedSchema = z.object({ budget: z.object({ id, userId: id, categoryId: id, limitAmount: money, isArchived: z.boolean() }).strict(), period: z.object({ id, budgetId: id, startDate: z.iso.date(), endDate: z.iso.date(), limitAmount: money }).strict(), postings: z.array(posting) }).strict();
 export interface BudgetSummary { readonly spent: string; readonly remaining: string; readonly overage: string; readonly percentage: string }
 
+export interface BudgetDisplay {
+  readonly remaining: string;
+  readonly overage: string;
+  readonly percentage: string;
+}
+
+/** Serializes category budget presentation values with the same decimal rules as the budget engine. */
+export function budgetDisplay(spent: string, limit: string): BudgetDisplay {
+  const spentValue = MoneyValue.parse(spent);
+  const limitValue = MoneyValue.parse(limit);
+  const remaining = limitValue.subtract(spentValue);
+  const overage = remaining.raw.startsWith("-")
+    ? MoneyValue.parse("0.00").subtract(remaining).raw
+    : "0.00";
+  return Object.freeze({
+    remaining: remaining.raw,
+    overage,
+    percentage: spentValue.percentOf(limitValue),
+  });
+}
+
 export function calculateBudgetSummary(untrustedRequest: unknown, trustedSnapshot: unknown): BudgetSummary {
   const request = requestSchema.parse(untrustedRequest); const snapshot = trustedSchema.parse(trustedSnapshot);
   if (request.budgetId !== snapshot.budget.id) throw new RangeError("budget identity is invalid");

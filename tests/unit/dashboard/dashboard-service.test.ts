@@ -25,17 +25,21 @@ function givenDashboardData({
   budgets = [],
   postings = [],
   payday = null,
+  goal = null,
+  protectedSavingsHidden = false,
 }: {
   readonly budgets?: readonly unknown[];
   readonly postings?: readonly unknown[];
   readonly payday?: unknown;
+  readonly goal?: unknown;
+  readonly protectedSavingsHidden?: boolean;
 } = {}) {
-  prisma.userSettings.findUnique.mockResolvedValue({ safetyBuffer: money("0.00"), protectedSavingsHidden: false });
+  prisma.userSettings.findUnique.mockResolvedValue({ safetyBuffer: money("0.00"), protectedSavingsHidden });
   prisma.budget.findMany.mockResolvedValue(budgets);
   prisma.transactionPosting.findMany.mockResolvedValue(postings);
   prisma.recurringOccurrence.findMany.mockResolvedValue([]);
   prisma.impulsePurchase.findMany.mockResolvedValue([]);
-  prisma.savingsGoal.findFirst.mockResolvedValue(null);
+  prisma.savingsGoal.findFirst.mockResolvedValue(goal);
   prisma.paydayCycle.findFirst.mockResolvedValue(payday);
 }
 
@@ -94,5 +98,39 @@ describe("dashboard financial projection", () => {
       kind: "ready",
       model: { intervention: "Alpha is over its budget by LKR 10.00." },
     });
+  });
+
+  it("serializes exact dashboard budget pace, today's spend, and visible Exit Fund target", async () => {
+    givenDashboardData({
+      budgets: [{ id: "food", category: { name: "Food Delivery" }, limitAmount: money("10000.00") }],
+      postings: [spendingPosting({ id: "food-spend", category: "Food Delivery", amount: "6500.00" })],
+      goal: { name: "Exit Fund", currentAmount: money("65000.00"), targetAmount: money("100000.00"), milestones: [{ amount: money("100000.00") }] },
+    });
+
+    const result = await getDashboardViewModel("owner-1", now);
+
+    expect(result).toMatchObject({
+      kind: "ready",
+      model: {
+        todaySpent: "6500.00",
+        budgets: [{ spentAmount: "6500.00", limitAmount: "10000.00", remaining: "3500.00", percentage: "65.00" }],
+        exitFund: { currentAmount: "65000.00", targetAmount: "100000.00", progress: "65.00" },
+      },
+    });
+  });
+
+  it("omits every protected balance value when savings visibility is disabled", async () => {
+    givenDashboardData({
+      protectedSavingsHidden: true,
+      goal: { name: "Exit Fund", currentAmount: money("65000.00"), targetAmount: money("100000.00"), milestones: [{ amount: money("100000.00") }] },
+    });
+
+    const result = await getDashboardViewModel("owner-1", now);
+
+    expect(result).toMatchObject({ kind: "ready", model: { exitFund: { hidden: true, name: "Exit Fund", nextMilestone: "100000.00" } } });
+    const exitFund = result.kind === "ready" ? result.model.exitFund : null;
+    expect(exitFund && "currentAmount" in exitFund).toBe(false);
+    expect(exitFund && "targetAmount" in exitFund).toBe(false);
+    expect(exitFund && "progress" in exitFund).toBe(false);
   });
 });

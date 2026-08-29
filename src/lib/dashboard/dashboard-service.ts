@@ -1,6 +1,7 @@
 import "server-only";
 
 import { calculateSafeToSpend } from "../domain/safe-to-spend";
+import { budgetDisplay } from "../domain/budget";
 import { MoneyValue } from "../domain/money";
 import type { DashboardViewModel } from "../../components/dashboard/dashboard-view";
 import { getPrisma } from "../prisma";
@@ -68,9 +69,12 @@ export async function getDashboardViewModel(userId: string, now = new Date()): P
   if (settings === null) return { kind: "empty", message: "Financial settings are not configured yet." };
 
   const spendingThisMonth = new Map<string, string[]>();
+  const spendingToday: string[] = [];
   for (const posting of postings) {
     const effectiveDate = localDate(posting.effectiveDate);
-    if (effectiveDate < monthStart || effectiveDate > today || posting.status !== "CLEARED" || posting.transaction.state !== "POSTED" || posting.category === null || !posting.account.isSpendingAccount || posting.direction !== "DEBIT") continue;
+    if (effectiveDate < monthStart || effectiveDate > today || posting.status !== "CLEARED" || posting.transaction.state !== "POSTED" || !posting.account.isSpendingAccount || posting.direction !== "DEBIT") continue;
+    if (effectiveDate === today) spendingToday.push(posting.amount.toFixed(2));
+    if (posting.category === null) continue;
     const values = spendingThisMonth.get(posting.category.name) ?? [];
     values.push(posting.amount.toFixed(2));
     spendingThisMonth.set(posting.category.name, values);
@@ -81,6 +85,7 @@ export async function getDashboardViewModel(userId: string, now = new Date()): P
     limitAmount: budget.limitAmount.toFixed(2),
     spentAmount: sum(spendingThisMonth.get(budget.category.name) ?? []),
     priority: budget.category.name === "Food Delivery",
+    ...budgetDisplay(sum(spendingThisMonth.get(budget.category.name) ?? []), budget.limitAmount.toFixed(2)),
   }));
   const safe = calculateSafeToSpend({
     nextSalaryLocalDate: payday === null ? today : localDate(payday.endDate),
@@ -102,8 +107,9 @@ export async function getDashboardViewModel(userId: string, now = new Date()): P
     .map((occurrence) => occurrence.amountDue.minus(occurrence.amountPaid).toFixed(2)));
   const exitFund = goal === null ? null : settings.protectedSavingsHidden
     ? { hidden: true as const, name: goal.name, nextMilestone: goal.milestones[0]?.amount.toFixed(2) ?? null }
-    : { hidden: false as const, name: goal.name, currentAmount: goal.currentAmount.toFixed(2), progress: MoneyValue.parse(goal.currentAmount.toFixed(2)).percentOf(MoneyValue.parse(goal.targetAmount.toFixed(2))), nextMilestone: goal.milestones[0]?.amount.toFixed(2) ?? null };
+    : { hidden: false as const, name: goal.name, currentAmount: goal.currentAmount.toFixed(2), targetAmount: goal.targetAmount.toFixed(2), progress: MoneyValue.parse(goal.currentAmount.toFixed(2)).percentOf(MoneyValue.parse(goal.targetAmount.toFixed(2))), nextMilestone: goal.milestones[0]?.amount.toFixed(2) ?? null };
   const model: DashboardViewModel = Object.freeze({
+    todaySpent: sum(spendingToday),
     safeToSpend: safe.safeToSpend.raw,
     moneyAvoided: sum(impulses.map((impulse) => impulse.amount.toFixed(2))),
     upcoming: Object.freeze({ next7Days: dueWithin(7), next30Days: dueWithin(30) }),
