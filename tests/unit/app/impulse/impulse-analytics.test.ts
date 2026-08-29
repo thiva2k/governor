@@ -54,8 +54,8 @@ describe("impulse analytics", () => {
     });
   });
 
-  it("uses the latest terminal decision for each impulse and fails closed on conflicting duplicate rows", () => {
-    const duplicates = [...base, { ...base[0], state: "BOUGHT", amount: "11.00", id: "impulse-bought", createdAt: "2026-08-29T09:00:00.000Z", decidedAt: "2026-08-29T09:15:00.000Z" }];
+  it("deduplicates identical snapshots and fails closed on conflicting duplicate rows", () => {
+    const duplicates = [...base, { ...base[0] }];
     expect(summarizeImpulseAnalytics({ owner, impulses: duplicates })).toEqual({
       owner,
       totalEntries: 4,

@@ -55,7 +55,7 @@ describe("daily checkin schema validation", () => {
       reason: "OTHER",
       notes: "   this should be trimmed   ",
       idempotencyKey: "checkin-notes",
-      now: "2026-08-29T13:00:00.000Z",
+      now: "2026-08-29T14:00:00.000Z",
     }, trusted, existing);
     expect(command.command.notes).toBe("this should be trimmed");
     expect(command.audit.data.effectiveLocalDate).toBe("2026-08-29");
