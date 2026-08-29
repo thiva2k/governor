@@ -9,6 +9,7 @@ const ids = {
   owner: "11111111-1111-4111-8111-111111111111",
   account: "22222222-2222-4222-8222-222222222222",
   batch: "33333333-3333-4333-8333-333333333333",
+  counterAccount: "44444444-4444-4444-8444-444444444444",
 } as const;
 
 const input = {
@@ -42,6 +43,8 @@ describe("import service integration contract", () => {
       preview,
       selectedRowIds: [preview.rows[0]!.id, preview.rows[2]!.id],
       idempotencyKey: input.idempotencyKey,
+      occurredAt: "2026-08-29T10:00:00.000Z",
+      accounts: { target: { id: ids.account, userId: ids.owner }, counter: { id: ids.counterAccount, userId: ids.owner } },
     });
     const retry = createImportCommitCommand({
       userId: ids.owner,
@@ -49,15 +52,18 @@ describe("import service integration contract", () => {
       preview,
       selectedRowIds: [preview.rows[0]!.id, preview.rows[2]!.id],
       idempotencyKey: input.idempotencyKey,
+      occurredAt: "2026-08-29T10:00:00.000Z",
+      accounts: { target: { id: ids.account, userId: ids.owner }, counter: { id: ids.counterAccount, userId: ids.owner } },
     });
 
     expect(retry).toEqual(command);
     expect(command.atomic).toBe(true);
     expect(command.batch).toMatchObject({ expectedState: "REVIEWING", expectedVersion: 4, nextState: "COMMITTED", nextVersion: 5 });
     expect(command.transactions).toHaveLength(2);
-    expect(command.transactions.every((transaction) => transaction.postings.length === 2 && transaction.postings[0]?.amount === transaction.postings[1]?.amount)).toBe(true);
+    expect(command.transactions.every((transaction) => transaction.header.idempotencyKey && transaction.postings.length === 2 && transaction.postings[0]?.amount === transaction.postings[1]?.amount && transaction.postings.some((posting) => posting.accountId === ids.account) && transaction.postings.some((posting) => posting.accountId === ids.counterAccount))).toBe(true);
     expect(command.outbox).toMatchObject({ idempotencyKey: input.idempotencyKey, effectiveLocalDate: "2026-08-30" });
     expect(() => createImportCommitCommand({ ...command.input, selectedRowIds: [preview.rows[1]!.id] })).toThrow("importable");
+    expect(() => createImportCommitCommand({ ...command.input, accounts: { target: { id: ids.account, userId: ids.owner }, counter: { id: ids.counterAccount, userId: "22222222-2222-4222-8222-222222222222" } } })).toThrow("owner");
   });
 });
 
@@ -65,11 +71,13 @@ const databaseUrl = process.env.DATABASE_URL;
 const describeDatabase = databaseUrl ? describe : describe.skip;
 
 describeDatabase("PostgreSQL import lifecycle persistence", () => {
-  it("keeps retry keys unique while retaining same-batch duplicate rows for explicit review", async () => {
+  it("enforces same-batch and cross-batch dedupe keys while allowing a different owner account", async () => {
     const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl! }) });
     const suffix = crypto.randomUUID();
     const user = await prisma.user.create({ data: { email: `task11-${suffix}@example.test` } });
     const account = await prisma.financialAccount.create({ data: { userId: user.id, name: "Task 11 account", accountType: "SPENDING" } });
+    const otherUser = await prisma.user.create({ data: { email: `task11-other-${suffix}@example.test` } });
+    const otherAccount = await prisma.financialAccount.create({ data: { userId: otherUser.id, name: "Other Task 11 account", accountType: "SPENDING" } });
     const batch = await prisma.importBatch.create({
       data: {
         userId: user.id,
@@ -80,17 +88,27 @@ describeDatabase("PostgreSQL import lifecycle persistence", () => {
       },
     });
     try {
-      await prisma.importRow.createMany({
-        data: [
-          { importBatchId: batch.id, accountId: account.id, fingerprint: "same-fingerprint", amount: "1.00", effectiveDate: new Date("2026-08-29T00:00:00.000Z"), raw: {}, state: "PARSED" },
-          { importBatchId: batch.id, accountId: account.id, fingerprint: "same-fingerprint", amount: "1.00", effectiveDate: new Date("2026-08-29T00:00:00.000Z"), raw: {}, state: "CONFLICT", userLocked: true, conflictDecision: "SKIP" },
-        ],
-      });
-      expect(await prisma.importRow.count({ where: { importBatchId: batch.id } })).toBe(2);
+      const row = { importBatchId: batch.id, accountId: account.id, provider: "MANUAL" as const, dedupeKey: "manual:dedupe-1", fingerprint: "same-fingerprint", amount: "1.00", effectiveDate: new Date("2026-08-29T00:00:00.000Z"), raw: {}, state: "PARSED" as const };
+      await prisma.importRow.create({ data: row });
+      await expect(prisma.importRow.create({ data: { ...row, fingerprint: "different-fingerprint" } })).rejects.toThrow();
+      const secondBatch = await prisma.importBatch.create({ data: { userId: user.id, idempotencyKey: `task11-second-${suffix}`, uploadDigest: `sha256:second-${suffix}`, mapping: {}, effectiveLocalDate: new Date("2026-08-29T00:00:00.000Z") } });
+      await expect(prisma.importRow.create({ data: { ...row, importBatchId: secondBatch.id } })).rejects.toThrow();
+      const [parallelOne, parallelTwo] = await Promise.all(["one", "two"].map((label) => prisma.importBatch.create({ data: { userId: user.id, idempotencyKey: `task11-parallel-${label}-${suffix}`, uploadDigest: `sha256:parallel-${label}-${suffix}`, mapping: {}, effectiveLocalDate: new Date("2026-08-29T00:00:00.000Z") } })));
+      const concurrent = await Promise.allSettled([
+        prisma.importRow.create({ data: { ...row, importBatchId: parallelOne.id, dedupeKey: "manual:parallel" } }),
+        prisma.importRow.create({ data: { ...row, importBatchId: parallelTwo.id, dedupeKey: "manual:parallel" } }),
+      ]);
+      expect(concurrent.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+      expect(concurrent.filter((result) => result.status === "rejected")).toHaveLength(1);
+      const otherBatch = await prisma.importBatch.create({ data: { userId: otherUser.id, idempotencyKey: `task11-other-${suffix}`, uploadDigest: `sha256:other-${suffix}`, mapping: {}, effectiveLocalDate: new Date("2026-08-29T00:00:00.000Z") } });
+      await expect(prisma.importRow.create({ data: { ...row, importBatchId: otherBatch.id, accountId: otherAccount.id } })).resolves.toBeDefined();
       await expect(prisma.importBatch.create({ data: { userId: user.id, idempotencyKey: batch.idempotencyKey, uploadDigest: `sha256:retry-${suffix}`, mapping: {}, effectiveLocalDate: new Date("2026-08-29T00:00:00.000Z") } })).rejects.toThrow();
     } finally {
-      await prisma.importBatch.delete({ where: { id: batch.id } });
+      await prisma.importBatch.deleteMany({ where: { userId: user.id } });
+      await prisma.importBatch.deleteMany({ where: { userId: otherUser.id } });
       await prisma.financialAccount.delete({ where: { id: account.id } });
+      await prisma.financialAccount.delete({ where: { id: otherAccount.id } });
+      await prisma.user.delete({ where: { id: otherUser.id } });
       await prisma.user.delete({ where: { id: user.id } });
       await prisma.$disconnect();
     }
