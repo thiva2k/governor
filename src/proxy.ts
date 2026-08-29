@@ -1,4 +1,4 @@
-import { auth } from "./auth";
+import { auth } from "../auth";
 
 // Let Auth.js apply the `authorized` callback itself. Passing a custom handler
 // would cause Auth.js to run that handler even when `authorized` is false.

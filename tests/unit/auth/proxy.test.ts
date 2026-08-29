@@ -54,7 +54,7 @@ describe("auth proxy boundary", () => {
   it("exports Auth.js directly so its authorized callback controls redirects", async () => {
     const authProxy = vi.fn();
     vi.doMock("../../../auth", () => ({ auth: authProxy }));
-    const rootProxy = await import("../../../proxy");
+    const rootProxy = await import("../../../src/proxy");
 
     expect(rootProxy.proxy).toBe(authProxy);
   });
@@ -74,7 +74,7 @@ describe("auth proxy boundary", () => {
   ])("matches root proxy config for %s: %s", async (url, expected) => {
     vi.resetModules();
     vi.doMock("../../../auth", () => ({ auth: (handler: unknown) => handler }));
-    const { config } = await import("../../../proxy");
+    const { config } = await import("../../../src/proxy");
 
     expect(unstable_doesMiddlewareMatch({ config, nextConfig: {}, url })).toBe(expected);
   });
