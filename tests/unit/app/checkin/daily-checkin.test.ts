@@ -25,7 +25,7 @@ describe("daily checkin schema validation", () => {
       id: "checkin-1",
       followedPlan: true,
       idempotencyKey: "checkin-yes",
-      now: "2026-08-29T13:00:00.000Z",
+      now: "2026-08-29T14:00:00.000Z",
     }, trusted, existing);
     expect(yes.command.followedPlan).toBe(true);
     expect(yes.command.reason).toBeUndefined();
@@ -36,14 +36,14 @@ describe("daily checkin schema validation", () => {
       followedPlan: true,
       reason: "TRANSPORT",
       idempotencyKey: "checkin-yes-reason",
-      now: "2026-08-29T13:00:00.000Z",
+      now: "2026-08-29T14:00:00.000Z",
     }, trusted, existing)).toThrow("reason");
     expect(() => createDailyCheckinCommand({
       userId: owner,
       id: "checkin-3",
       followedPlan: false,
       idempotencyKey: "checkin-no-no-reason",
-      now: "2026-08-29T13:00:00.000Z",
+      now: "2026-08-29T14:00:00.000Z",
     }, trusted, existing)).toThrow("reason");
   });
 
@@ -58,7 +58,7 @@ describe("daily checkin schema validation", () => {
       now: "2026-08-29T13:00:00.000Z",
     }, trusted, existing);
     expect(command.command.notes).toBe("this should be trimmed");
-    expect(command.audit.data.effectiveLocalDate).toBe("2026-08-28");
+    expect(command.audit.data.effectiveLocalDate).toBe("2026-08-29");
     expect(() => createDailyCheckinCommand({
       userId: owner,
       id: "checkin-long",
@@ -66,7 +66,7 @@ describe("daily checkin schema validation", () => {
       reason: "OTHER",
       notes: "x".repeat(1001),
       idempotencyKey: "checkin-long",
-      now: "2026-08-29T13:00:00.000Z",
+      now: "2026-08-29T14:00:00.000Z",
     }, trusted, existing)).toThrow("notes");
   });
 
@@ -76,15 +76,23 @@ describe("daily checkin schema validation", () => {
       id: "checkin-cross-owner",
       followedPlan: true,
       idempotencyKey: "checkin-cross-owner",
-      now: "2026-08-29T13:00:00.000Z",
+      now: "2026-08-29T14:00:00.000Z",
     }, trusted, existing)).toThrow("owner");
+
+    expect(() => createDailyCheckinCommand({
+      userId: owner,
+      id: "checkin-before-opening",
+      followedPlan: true,
+      idempotencyKey: "checkin-before-opening",
+      now: "2026-08-29T13:00:00.000Z",
+    }, trusted, existing)).toThrow("opening");
 
     expect(() => createDailyCheckinCommand({
       userId: owner,
       id: "checkin-duplicate",
       followedPlan: true,
       idempotencyKey: "checkin-duplicate",
-      now: "2026-08-29T13:00:00.000Z",
+      now: "2026-08-29T14:00:00.000Z",
     }, trusted, { effectiveDates: ["2026-08-29"] })).toThrow("duplicate");
 
     expect(() => createDailyCheckinCommand({
@@ -92,7 +100,7 @@ describe("daily checkin schema validation", () => {
       id: "checkin-time",
       followedPlan: true,
       idempotencyKey: "checkin-time",
-      now: "2026-08-30T13:00:00.000Z",
+      now: "2026-08-30T14:00:00.000Z",
     }, {
       ...trusted,
       closingLocalDate: "2026-08-29",

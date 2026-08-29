@@ -102,7 +102,7 @@ describe("impulse route contract", () => {
       followedPlan: false,
       reason: "TRANSPORT",
       idempotencyKey: "route-checkin-1",
-      now: "2026-08-29T13:00:00.000Z",
+      now: "2026-08-29T14:00:00.000Z",
       notes: "   trimmed note   ",
     }, {
       userId: owner,
@@ -113,7 +113,7 @@ describe("impulse route contract", () => {
 
     expect(checkin.command.followedPlan).toBe(false);
     expect(checkin.command.notes).toBe("trimmed note");
-    expect(checkin.audit.data.effectiveLocalDate).toBe("2026-08-28");
+    expect(checkin.audit.data.effectiveLocalDate).toBe("2026-08-29");
     expect(checkin.outbox.aggregateType).toBe("FinancialCheckin");
   });
 });
