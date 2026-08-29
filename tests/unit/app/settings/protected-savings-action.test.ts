@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("../../../../src/lib/policy/server-action-auth.ts", () => ({
   authorizeSessionOwner: vi.fn(),
 }));
@@ -38,6 +39,42 @@ describe("protected savings visibility action", () => {
       ),
     ).rejects.toMatchObject({ status: 422, code: "INVALID_INPUT" });
     expect(settings.findForOwner).not.toHaveBeenCalled();
+    expect(settings.applyVisibility).not.toHaveBeenCalled();
+  });
+
+  it("sends an exact stale-form retry to persisted idempotency preflight before current-version validation", async () => {
+    const settings = {
+      findForOwner: vi.fn()
+        .mockResolvedValueOnce({ id: "settings-1", version: 0, protectedSavingsHidden: false })
+        .mockResolvedValueOnce({ id: "settings-1", version: 1, protectedSavingsHidden: true }),
+      applyVisibility: vi.fn(),
+      applyVisibilityRequest: vi.fn(),
+    };
+    const request = formData([["visibility", "HIDDEN"], ["expectedVersion", "0"], ["idempotencyKey", "hide-retry-1"]]);
+
+    await setProtectedSavingsVisibilityAction(request, { authOwner: async () => owner, settings });
+    await expect(setProtectedSavingsVisibilityAction(request, { authOwner: async () => owner, settings })).resolves.toBeUndefined();
+
+    expect(settings.applyVisibilityRequest).toHaveBeenCalledTimes(2);
+    expect(settings.applyVisibilityRequest).toHaveBeenNthCalledWith(1, { userId: owner, settingsId: "settings-1", visibility: "HIDDEN", expectedVersion: 0, idempotencyKey: "hide-retry-1" });
+    expect(settings.applyVisibilityRequest).toHaveBeenNthCalledWith(2, { userId: owner, settingsId: "settings-1", visibility: "HIDDEN", expectedVersion: 0, idempotencyKey: "hide-retry-1" });
+    expect(settings.applyVisibility).not.toHaveBeenCalled();
+  });
+
+  it("surfaces changed idempotency-key reuse as a 409 conflict", async () => {
+    const settings = {
+      findForOwner: vi.fn().mockResolvedValue({ id: "settings-1", version: 1, protectedSavingsHidden: true }),
+      applyVisibility: vi.fn(),
+      applyVisibilityRequest: vi.fn().mockRejectedValue(new RangeError("Settings idempotency key is already used for a different request")),
+    };
+
+    await expect(
+      setProtectedSavingsVisibilityAction(
+        formData([["visibility", "VISIBLE"], ["expectedVersion", "1"], ["idempotencyKey", "hide-retry-1"]]),
+        { authOwner: async () => owner, settings },
+      ),
+    ).rejects.toMatchObject({ status: 409, code: "VERSION_MISMATCH" });
+    expect(settings.applyVisibilityRequest).toHaveBeenCalledWith({ userId: owner, settingsId: "settings-1", visibility: "VISIBLE", expectedVersion: 1, idempotencyKey: "hide-retry-1" });
     expect(settings.applyVisibility).not.toHaveBeenCalled();
   });
 });

@@ -1,5 +1,5 @@
-import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   BudgetLimitForm,
@@ -35,5 +35,36 @@ describe("Task 16 workflow forms", () => {
     expect(screen.getByLabelText("Allocation name 1")).not.toBeNull();
     expect(screen.getAllByLabelText("Idempotency key")).toHaveLength(6);
     expect(screen.queryByText(/write adapter is configured/i)).toBeNull();
+  });
+
+  it("rotates its idempotency key only after a successful operation, retaining the exact key for a retry", async () => {
+    const attemptedKeys: string[] = [];
+    let attempts = 0;
+    const action = vi.fn(async (formData: FormData) => {
+      attemptedKeys.push(String(formData.get("idempotencyKey")));
+      attempts += 1;
+      if (attempts === 1) throw new Error("response was uncertain");
+    });
+
+    render(<BudgetLimitForm action={action} budgetId="budget-1" currentLimit="10000.00" version={7} />);
+
+    const form = screen.getByRole("button", { name: "Save budget limit" }).closest("form");
+    const keyInput = screen.getByLabelText("Idempotency key") as HTMLInputElement;
+    const initialKey = keyInput.value;
+    expect(form).not.toBeNull();
+
+    fireEvent.submit(form!);
+    await waitFor(() => expect(action).toHaveBeenCalledTimes(1));
+    expect(keyInput.value).toBe(initialKey);
+
+    fireEvent.submit(form!);
+    await waitFor(() => expect(action).toHaveBeenCalledTimes(2));
+    expect(attemptedKeys).toEqual([initialKey, initialKey]);
+    await waitFor(() => expect(keyInput.value).not.toBe(initialKey));
+    const nextKey = keyInput.value;
+
+    fireEvent.submit(form!);
+    await waitFor(() => expect(action).toHaveBeenCalledTimes(3));
+    expect(attemptedKeys).toEqual([initialKey, initialKey, nextKey]);
   });
 });
