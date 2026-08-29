@@ -56,6 +56,8 @@ describe("impulse route contract", () => {
       idempotencyKey: "impulse-route-optional-skip",
     }, { ownerId: owner, policy, categoryIds: [category] });
 
+    expect(command.impulse.operation).toBe("CREATE");
+    if (command.impulse.operation !== "CREATE") throw new Error("create command must emit a create descriptor");
     expect(command.impulse.state).toBe("DECISION");
   });
 
