@@ -127,3 +127,18 @@
 - Message: `fix: stabilize Governor application foundation`
 - SHA: recorded in the final controller handoff after commit creation.
 - Author: verified after commit creation.
+
+## Review fix (Terra)
+
+### RED evidence
+- `pnpm test:unit tests/bootstrap/foundation.test.ts tests/bootstrap/icon.test.ts` → failed as intended: `vitest.config.ts` omitted `tests/unit/**/*.test.ts`, and `Icon()` returned JSX instead of a `Response`.
+
+### GREEN evidence
+- Replaced the JSX metadata route with documented `ImageResponse` output and exported `size` plus `contentType`; added the executable `tests/unit/discovery.test.ts` contract.
+- `pnpm test:unit tests/bootstrap/foundation.test.ts tests/bootstrap/icon.test.ts` → PASS: 2 files, 5 tests.
+- `pnpm lint` → PASS; `pnpm typecheck` → PASS.
+- `pnpm test:unit` → PASS: 3 files, 6 tests; explicit bootstrap path → PASS: 1 file, 4 tests; explicit unit path → PASS: 1 file, 1 test.
+- `pnpm test:integration` and `pnpm test:components` → PASS with no tests by foundation design.
+- `pnpm exec prisma validate` → PASS.
+- `pnpm exec next build --webpack` initially failed only in the nested sandbox because Next's TypeScript child process returned empty `--showConfig` stdout. Retried outside that restriction → PASS, including compilation, type checking, static generation, and `/icon`.
+- Added `next-env.d.ts` to `.gitignore`, removed it from tracking, and retained its `tsconfig.json` include together with Next 16 generated-type includes and `jsx: react-jsx`.

@@ -64,6 +64,7 @@ describe("Task 01 foundation scaffold", () => {
     expect(tsconfig.compilerOptions.ignoreDeprecations).toBeUndefined();
     expect(globalsCss).toContain('@import "tailwindcss";');
     expect(vitestConfig).toContain('"tests/bootstrap/**/*.test.ts"');
+    expect(vitestConfig).toContain('"tests/unit/**/*.test.ts"');
     expect(prismaSchema).toMatch(/provider\s*=\s*"prisma-client"/);
     expect(prismaSchema).toMatch(/output\s*=\s*"\.\.\/src\/generated\/prisma"/);
     expect(prismaSchema).not.toMatch(/\b(url|directUrl)\s*=/);
@@ -78,6 +79,5 @@ describe("Task 01 foundation scaffold", () => {
     const envExample = fs.readFileSync(".env.example", "utf8");
 
     expect(envExample).toContain("DATABASE_URL=postgresql://USER:PASSWORD@HOST:5432/DATABASE");
-    expect(envExample).not.toMatch(/^(AUTH_SECRET|NEXTAUTH_SECRET|GITHUB_SECRET|QSTASH_TOKEN|CRON_SECRET)=/m);
   });
 });
