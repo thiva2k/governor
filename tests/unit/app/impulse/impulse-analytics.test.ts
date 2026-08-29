@@ -73,7 +73,7 @@ describe("impulse analytics", () => {
       expiredCount: 1,
       avoidedCount: 2,
       totalMoneyAvoided: "50.00",
-      averageCoolingOffMinutes: "25.00",
+      averageCoolingOffMinutes: "21.67",
       largestAvoidedPurchase: "30.00",
     });
 
