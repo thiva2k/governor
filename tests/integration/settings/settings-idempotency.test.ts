@@ -31,6 +31,8 @@ describeDatabase("Task 16 settings idempotency", () => {
       expect(await prisma.auditLog.count({ where: { userId: user.id } })).toBe(2);
       expect(await prisma.outboxEvent.count({ where: { userId: user.id } })).toBe(2);
     } finally {
+      await prisma.auditLog.deleteMany({ where: { userId: user.id } });
+      await prisma.outboxEvent.deleteMany({ where: { userId: user.id } });
       await prisma.userSettings.deleteMany({ where: { userId: user.id } });
       await prisma.user.delete({ where: { id: user.id } });
       await prisma.$disconnect();
