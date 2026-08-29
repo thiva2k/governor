@@ -109,7 +109,7 @@ function toDomainInput(input: ObjectValue, source: SourceSnapshot): SafeToSpendI
       direction: enumValue(posting.direction, "Posting direction", ["DEBIT", "CREDIT"]),
       status: enumValue(posting.status, "Posting status", ["PENDING", "CLEARED", "FAILED", "CANCELLED"]),
       transactionState: enumValue(posting.transactionState, "Posting transaction state", ["PENDING", "POSTED", "VOIDED", "REVERSED", "AMENDED"]),
-      ...(posting.transactionKind === undefined ? {} : { transactionKind: string(posting.transactionKind, "Posting transaction kind") }),
+      ...(posting.transactionKind === undefined ? {} : { transactionKind: enumValue(posting.transactionKind, "Posting transaction kind", ["EXPENSE", "INCOME", "TRANSFER", "SAVINGS", "ADJUSTMENT"] as const) }),
     })),
     recurringOccurrences: values(input.recurringOccurrences, "Recurring occurrences").map((occurrence) => ({
       id: string(occurrence.id, "Recurring occurrence id"),

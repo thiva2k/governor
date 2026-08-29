@@ -3,6 +3,7 @@ import { MoneyValue } from "./money";
 export type SafeToSpendDirection = "DEBIT" | "CREDIT";
 export type SafeToSpendPostingStatus = "PENDING" | "CLEARED" | "FAILED" | "CANCELLED";
 export type SafeToSpendTransactionState = "PENDING" | "POSTED" | "VOIDED" | "REVERSED" | "AMENDED";
+export type SafeToSpendTransactionKind = "EXPENSE" | "INCOME" | "TRANSFER" | "SAVINGS" | "ADJUSTMENT";
 export type RecurringPriority = "ESSENTIAL" | "IMPORTANT" | "OPTIONAL";
 export type RecurringOccurrenceState = "PLANNED" | "GENERATED" | "DUE" | "OPEN" | "PARTIAL" | "OVERDUE" | "PAID" | "SKIPPED" | "CANCELLED";
 export type PaydayAllocationState = "PROPOSED" | "CONFIRMED" | "RESERVED" | "PARTIALLY_CONSUMED" | "CONSUMED" | "CANCELLED" | "REVERSED";
@@ -15,7 +16,7 @@ export interface SafeToSpendPosting {
   readonly direction: SafeToSpendDirection;
   readonly status: SafeToSpendPostingStatus;
   readonly transactionState: SafeToSpendTransactionState;
-  readonly transactionKind?: string;
+  readonly transactionKind?: SafeToSpendTransactionKind;
 }
 
 export interface SafeToSpendRecurringOccurrence {
