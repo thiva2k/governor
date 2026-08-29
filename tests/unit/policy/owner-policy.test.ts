@@ -6,6 +6,7 @@ import { PolicyError, assertOwnerMatch, assertSessionOwner, createPolicyFailure 
 import { createAccountRepo } from "../../../src/lib/dal/account-repo";
 import { createNotificationRepo } from "../../../src/lib/dal/notification-repo";
 import { createTransactionRepo } from "../../../src/lib/dal/transaction-repo";
+import type { TransactionKind } from "../../../src/generated/prisma/client";
 
 const validOwnerId = "11111111-2222-4333-8444-aaaaaaaaaaaa";
 
@@ -51,30 +52,70 @@ describe("owner-policy", () => {
       findMany: vi.fn().mockResolvedValue([]),
       findFirst: vi.fn().mockResolvedValue(null),
     };
-    const prisma = { transaction: transactionModel } as never;
-    const repo = createTransactionRepo({ prisma });
+    const prisma = { transaction: transactionModel } as unknown as { transaction: typeof transactionModel };
+    const repo = createTransactionRepo({ prisma: prisma as never });
 
     await repo.findMany({ userId: validOwnerId, take: 5 });
     expect(transactionModel.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({ userId: validOwnerId }),
+        select: expect.objectContaining({
+          id: true,
+          kind: true,
+          state: true,
+          amount: true,
+          currency: true,
+          effectiveDate: true,
+          notes: true,
+          source: true,
+          createdAt: true,
+          updatedAt: true,
+          version: true,
+        }),
       }),
     );
+
+    const listCall = transactionModel.findMany.mock.calls[0]?.[0] as {
+      select?: Record<string, unknown>;
+    };
+    expect(listCall.select).toBeDefined();
+    expect(listCall.select).not.toHaveProperty("userId");
+    expect(listCall.select).not.toHaveProperty("idempotencyKey");
 
     await repo.findFirst({ userId: validOwnerId, id: "tx-123" });
     expect(transactionModel.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({ id: "tx-123", userId: validOwnerId }),
+        select: expect.objectContaining({
+          id: true,
+          kind: true,
+          state: true,
+          amount: true,
+          currency: true,
+          effectiveDate: true,
+          notes: true,
+          source: true,
+          createdAt: true,
+          updatedAt: true,
+          version: true,
+        }),
       }),
     );
+
+    const readCall = transactionModel.findFirst.mock.calls[0]?.[0] as {
+      select?: Record<string, unknown>;
+    };
+    expect(readCall.select).toBeDefined();
+    expect(readCall.select).not.toHaveProperty("userId");
+    expect(readCall.select).not.toHaveProperty("idempotencyKey");
   });
 
   it("adds user ownership filter to account read queries", async () => {
     const accountModel = {
       findMany: vi.fn().mockResolvedValue([]),
     };
-    const prisma = { financialAccount: accountModel } as never;
-    const repo = createAccountRepo({ prisma });
+    const prisma = { financialAccount: accountModel } as unknown as { financialAccount: typeof accountModel };
+    const repo = createAccountRepo({ prisma: prisma as never });
 
     await repo.findMany({ userId: validOwnerId, take: 10 });
     expect(accountModel.findMany).toHaveBeenCalledWith(
@@ -88,8 +129,8 @@ describe("owner-policy", () => {
     const notificationModel = {
       findMany: vi.fn().mockResolvedValue([]),
     };
-    const prisma = { notification: notificationModel } as never;
-    const repo = createNotificationRepo({ prisma });
+    const prisma = { notification: notificationModel } as unknown as { notification: typeof notificationModel };
+    const repo = createNotificationRepo({ prisma: prisma as never });
 
     await repo.findMany({ userId: validOwnerId, limit: 20 });
     expect(notificationModel.findMany).toHaveBeenCalledWith(
@@ -99,168 +140,70 @@ describe("owner-policy", () => {
     );
   });
 
-  it("fails transaction-account archive without owner/version match and writes audit in one transaction", async () => {
-    const updates: string[] = [];
-    const accountUpdate = vi.fn().mockImplementation(async () => {
-      updates.push("accountUpdate");
-      return { count: 1 };
-    });
-    const auditCreate = vi.fn().mockImplementation(async () => {
-      updates.push("auditCreate");
-      return { id: "audit-1" };
-    });
-    type AccountTx = {
-      financialAccount: {
-        updateMany: typeof accountUpdate;
-      };
-      auditLog: {
-        create: typeof auditCreate;
-      };
+  it("maps transaction rows to minimal DTOs without exposing internal ownership data", async () => {
+    const sensitiveTransaction = {
+      id: "tx-1",
+      kind: "INCOME" as TransactionKind,
+      state: "POSTED",
+      amount: "1200.00",
+      currency: "LKR",
+      effectiveDate: new Date("2026-08-29T00:00:00.000Z"),
+      notes: "read only test",
+      source: "MANUAL",
+      version: 7,
+      createdAt: new Date("2026-08-29T00:00:00.000Z"),
+      updatedAt: new Date("2026-08-29T01:00:00.000Z"),
+      userId: validOwnerId,
+      idempotencyKey: "should-not-exist",
     };
-    const tx: AccountTx = {
-      financialAccount: { updateMany: accountUpdate },
-      auditLog: { create: auditCreate },
+    const transactionModel = {
+      findMany: vi.fn().mockResolvedValue([sensitiveTransaction]),
+      findFirst: vi.fn().mockResolvedValue(sensitiveTransaction),
     };
-    const prisma = {
-      financialAccount: tx.financialAccount,
-      auditLog: tx.auditLog,
-      $transaction: vi.fn(async (fn: (transactionTx: AccountTx) => Promise<unknown>) => fn(tx)),
-    };
-    const repo = createAccountRepo({ prisma: prisma as never });
+    const prisma = { transaction: transactionModel } as unknown as { transaction: typeof transactionModel };
+    const repo = createTransactionRepo({ prisma: prisma as never });
 
-    await repo.archiveAccount({ id: "account-1", userId: validOwnerId, version: 2 });
+    const [listedTransaction] = (await repo.findMany({ userId: validOwnerId })) as unknown as Array<
+      Record<string, unknown>
+    >;
+    const readTransaction = (await repo.findFirst({ userId: validOwnerId, id: "tx-1" })) as
+      | (Record<string, unknown> | null);
 
-    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
-    expect(accountUpdate).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: expect.objectContaining({
-          id: "account-1",
-          userId: validOwnerId,
-          version: 2,
-        }),
-      }),
-    );
-    expect(auditCreate).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({
-          userId: validOwnerId,
-          entityType: "Account",
-          entityId: "account-1",
-          action: "account.archive",
-          data: expect.not.objectContaining({ accountNumber: expect.any(String) }),
-        }),
-      }),
-    );
-    expect(updates).toEqual(["accountUpdate", "auditCreate"]);
+    expect(listedTransaction).toMatchObject({
+      id: sensitiveTransaction.id,
+      kind: sensitiveTransaction.kind,
+      state: sensitiveTransaction.state,
+      amount: sensitiveTransaction.amount,
+      currency: sensitiveTransaction.currency,
+      effectiveDate: sensitiveTransaction.effectiveDate,
+      notes: sensitiveTransaction.notes,
+      source: sensitiveTransaction.source,
+      version: sensitiveTransaction.version,
+      createdAt: sensitiveTransaction.createdAt,
+      updatedAt: sensitiveTransaction.updatedAt,
+    });
+    expect(listedTransaction).not.toHaveProperty("userId");
+    expect(listedTransaction).not.toHaveProperty("idempotencyKey");
+    expect(readTransaction).not.toHaveProperty("userId");
+    expect(readTransaction).not.toHaveProperty("idempotencyKey");
   });
 
-  it("rejects account archive when owner/version do not match", async () => {
-    const accountUpdate = vi.fn().mockResolvedValue({ count: 0 });
-    type AccountTx = {
-      financialAccount: {
-        updateMany: typeof accountUpdate;
-      };
-      auditLog: {
-        create: ReturnType<typeof vi.fn>;
-      };
+  it("does not expose caller mutation surfaces on account repository", async () => {
+    const accountModel = {
+      findMany: vi.fn().mockResolvedValue([]),
     };
-    const tx: AccountTx = {
-      financialAccount: { updateMany: accountUpdate },
-      auditLog: { create: vi.fn() },
-    };
-    const prisma = {
-      financialAccount: tx.financialAccount,
-      auditLog: tx.auditLog,
-      $transaction: vi.fn(async (fn: (transactionTx: AccountTx) => Promise<unknown>) => fn(tx)),
-    };
-    const repo = createAccountRepo({ prisma: prisma as never });
-
-    await expect(repo.archiveAccount({ id: "account-1", userId: validOwnerId, version: 2 })).rejects.toMatchObject({
-      status: 409,
-      code: "VERSION_MISMATCH",
-    });
+    const prisma = { financialAccount: accountModel } as never;
+    const repo = createAccountRepo({ prisma });
+    expect("archiveAccount" in repo).toBe(false);
   });
 
-  it("fails notification cancel without owner/version match and writes audit in one transaction", async () => {
-    const updates: string[] = [];
-    const notificationUpdate = vi.fn().mockImplementation(async () => {
-      updates.push("notificationUpdate");
-      return { count: 1 };
-    });
-    const auditCreate = vi.fn().mockImplementation(async () => {
-      updates.push("auditCreate");
-      return { id: "audit-1" };
-    });
-    type NotificationTx = {
-      notification: {
-        updateMany: typeof notificationUpdate;
-      };
-      auditLog: {
-        create: typeof auditCreate;
-      };
+  it("does not expose caller mutation surfaces on notification repository", async () => {
+    const notificationModel = {
+      findMany: vi.fn().mockResolvedValue([]),
     };
-    const tx: NotificationTx = {
-      notification: { updateMany: notificationUpdate },
-      auditLog: { create: auditCreate },
-    };
-    const prisma = {
-      notification: tx.notification,
-      auditLog: tx.auditLog,
-      $transaction: vi.fn(async (fn: (transactionTx: NotificationTx) => Promise<unknown>) => fn(tx)),
-    };
-    const repo = createNotificationRepo({ prisma: prisma as never });
-
-    await repo.cancelNotification({ id: "notification-1", userId: validOwnerId, version: 3 });
-
-    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
-    expect(notificationUpdate).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: expect.objectContaining({
-          id: "notification-1",
-          userId: validOwnerId,
-          version: 3,
-        }),
-      }),
-    );
-    expect(auditCreate).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({
-          userId: validOwnerId,
-          entityType: "Notification",
-          entityId: "notification-1",
-          action: "notification.cancel",
-          data: expect.not.objectContaining({ accountNumber: expect.any(String) }),
-        }),
-      }),
-    );
-    expect(updates).toEqual(["notificationUpdate", "auditCreate"]);
-  });
-
-  it("rejects notification cancel when owner/version do not match", async () => {
-    const notificationUpdate = vi.fn().mockResolvedValue({ count: 0 });
-    type NotificationTx = {
-      notification: {
-        updateMany: typeof notificationUpdate;
-      };
-      auditLog: {
-        create: ReturnType<typeof vi.fn>;
-      };
-    };
-    const tx: NotificationTx = {
-      notification: { updateMany: notificationUpdate },
-      auditLog: { create: vi.fn() },
-    };
-    const prisma = {
-      notification: tx.notification,
-      auditLog: tx.auditLog,
-      $transaction: vi.fn(async (fn: (transactionTx: NotificationTx) => Promise<unknown>) => fn(tx)),
-    };
-    const repo = createNotificationRepo({ prisma: prisma as never });
-
-    await expect(repo.cancelNotification({ id: "notification-1", userId: validOwnerId, version: 3 })).rejects.toMatchObject({
-      status: 409,
-      code: "VERSION_MISMATCH",
-    });
+    const prisma = { notification: notificationModel } as never;
+    const repo = createNotificationRepo({ prisma });
+    expect("cancelNotification" in repo).toBe(false);
   });
 
   it("exports typed policy failures", () => {

@@ -1,20 +1,23 @@
 "use server";
 
-import { createPolicyFailure, isSessionOwner, type SessionOwner } from "../../../lib/policy/owner-policy";
+import {
+  createPolicyFailure,
+  isSessionOwner,
+  type PolicyFailure,
+  type SessionOwner,
+  PolicyError,
+} from "../../../lib/policy/owner-policy";
 import { authorizeSessionOwner } from "../../../lib/policy/server-action-auth";
-import { createTransactionRepo } from "../../../lib/dal/transaction-repo";
-import { assertOwnerMatch, PolicyError } from "../../../lib/policy/owner-policy";
+import { createTransactionRepo, type TransactionMinimalDto } from "../../../lib/dal/transaction-repo";
 import type { TransactionState } from "../../../generated/prisma/client";
 
 interface TransactionListInput {
-  ownerId?: string;
   state?: TransactionState;
   take?: number;
 }
 
 interface TransactionReadInput {
   id: string;
-  ownerId?: string;
 }
 
 interface TransactionActionsDeps {
@@ -22,55 +25,59 @@ interface TransactionActionsDeps {
   authOwner?: () => Promise<unknown>;
 }
 
-function throwPolicy(failure: ReturnType<typeof createPolicyFailure>): never {
-  throw new PolicyError(failure);
+function throwPolicy(failure: unknown): never {
+  throw new PolicyError(failure as PolicyFailure);
 }
 
 async function resolveSessionOwner(authOwner?: () => Promise<unknown>): Promise<SessionOwner> {
-  if (authOwner) {
-    const rawOwner = await authOwner();
-    if (rawOwner == null) {
-      throwPolicy(createPolicyFailure(401, "UNAUTHENTICATED", "missing session"));
-    }
-    if (typeof rawOwner === "string") {
-      if (!isSessionOwner(rawOwner)) {
-        throwPolicy(createPolicyFailure(422, "INVALID_INPUT", "malformed session owner"));
-      }
-      return rawOwner;
-    }
-    return (await authorizeSessionOwner({ getServerSession: async () => rawOwner })) as SessionOwner;
+  if (authOwner == null) {
+    return authorizeSessionOwner({
+      throwPolicyFailure: throwPolicy,
+    });
   }
 
-  return authorizeSessionOwner();
+  const rawOwner = await authOwner();
+  if (rawOwner == null) {
+    throwPolicy(createPolicyFailure(401, "UNAUTHENTICATED", "missing session"));
+  }
+  if (typeof rawOwner === "string") {
+    if (!isSessionOwner(rawOwner)) {
+      throwPolicy(createPolicyFailure(422, "INVALID_INPUT", "malformed session owner"));
+    }
+    return rawOwner;
+  }
+
+  return authorizeSessionOwner({
+    getServerSession: async () => rawOwner,
+    throwPolicyFailure: throwPolicy,
+  });
 }
 
 export async function listTransactionsAction(
   input: TransactionListInput = {},
   deps: TransactionActionsDeps = {},
-) {
+): Promise<TransactionMinimalDto[]> {
   const repo = deps.repo ?? createTransactionRepo();
   const ownerId = await resolveSessionOwner(deps.authOwner);
-  const transactions = await repo.findMany({
+  return repo.findMany({
     userId: ownerId,
     state: input.state,
     take: input.take,
   });
-  return transactions;
 }
 
 export async function readTransactionAction(
   input: TransactionReadInput,
   deps: TransactionActionsDeps = {},
-) {
+): Promise<TransactionMinimalDto | null> {
   const repo = deps.repo ?? createTransactionRepo();
   const ownerId = await resolveSessionOwner(deps.authOwner);
   const transaction = await repo.findFirst({
     id: input.id,
     userId: ownerId,
   });
-  if (!transaction) {
+  if (transaction === null) {
     throwPolicy(createPolicyFailure(403, "FORBIDDEN", "forbidden", { resource: "transaction" }));
   }
-  assertOwnerMatch((transaction as { userId: string }).userId, ownerId, "transaction");
   return transaction;
 }
