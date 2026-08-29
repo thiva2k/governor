@@ -1,0 +1,80 @@
+import "dotenv/config";
+
+import { PrismaPg } from "@prisma/adapter-pg";
+import { PrismaClient } from "../src/generated/prisma/client";
+
+const ids = {
+  user: "00000000-0000-4000-8000-000000000001",
+  settings: "00000000-0000-4000-8000-000000000002",
+  spending: "00000000-0000-4000-8000-000000000003",
+  savings: "00000000-0000-4000-8000-000000000004",
+  goal: "00000000-0000-4000-8000-000000000005",
+} as const;
+
+const categories = [
+  ["transport", "Transport", "ESSENTIAL", "18000.00"],
+  ["food-delivery", "Food Delivery", "DISCRETIONARY", "10000.00"],
+  ["internet", "Internet", "ESSENTIAL", "2500.00"],
+  ["phone", "Phone", "ESSENTIAL", "2500.00"],
+  ["chatgpt", "ChatGPT", "DISCRETIONARY", "7000.00"],
+  ["uber-one", "Uber One", "DISCRETIONARY", "599.00"],
+  ["food-aunt", "Food/aunt", "ESSENTIAL", "10000.00"],
+] as const;
+
+const uuid = (suffix: string) => `00000000-0000-4000-8000-${suffix.padStart(12, "0")}`;
+
+async function main() {
+  const connectionString = process.env.DATABASE_URL;
+  if (!connectionString) throw new Error("DATABASE_URL is required to seed");
+  const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
+
+  try {
+    await prisma.user.upsert({
+      where: { id: ids.user },
+      update: {},
+      create: { id: ids.user, name: "Governor local sample" },
+    });
+    await prisma.userSettings.upsert({
+      where: { userId: ids.user },
+      update: {},
+      create: {
+        id: ids.settings, userId: ids.user, monthlyIncome: "80000.00",
+        cooldownRules: [
+          { maximum: "2000.00", durationMinutes: 30 },
+          { minimum: "2000.00", maximum: "5000.00", durationMinutes: 120 },
+          { minimum: "5000.00", maximum: "15000.00", durationMinutes: 1440 },
+          { minimum: "15000.00", durationMinutes: 4320 },
+        ],
+      },
+    });
+    for (const account of [
+      { id: ids.spending, name: "Commercial Bank spending account", bank: "Commercial Bank", accountType: "SPENDING" as const, currentBalance: "80000.00", isSpendingAccount: true },
+      { id: ids.savings, name: "HNB protected savings/Exit Fund", bank: "HNB", accountType: "SAVINGS" as const, currentBalance: "20000.00", isSavingsAccount: true, isProtectedSavings: true },
+    ]) {
+      await prisma.financialAccount.upsert({ where: { id: account.id }, update: {}, create: { userId: ids.user, ...account } });
+    }
+    for (let index = 0; index < categories.length; index += 1) {
+      const [key, name, kind, limitAmount] = categories[index]!;
+      const categoryId = uuid(String(100 + index));
+      await prisma.category.upsert({ where: { userId_name: { userId: ids.user, name } }, update: {}, create: { id: categoryId, userId: ids.user, name, kind } });
+      await prisma.budget.upsert({ where: { userId_categoryId: { userId: ids.user, categoryId } }, update: {}, create: { id: uuid(String(200 + index)), userId: ids.user, categoryId, name: `${name} default`, limitAmount } });
+      await prisma.merchantRule.upsert({ where: { id: uuid(String(300 + index)) }, update: {}, create: { id: uuid(String(300 + index)), userId: ids.user, categoryId, matchType: "CONTAINS", pattern: key.replaceAll("-", " "), priority: index } });
+    }
+    await prisma.recurringExpense.upsert({ where: { id: uuid("400") }, update: {}, create: { id: uuid("400"), userId: ids.user, name: "Koko final", amount: "2700.00", priority: "IMPORTANT", dueDay: 28, isEnabled: false, isOneOff: true } });
+    await prisma.recurringExpense.upsert({ where: { id: uuid("401") }, update: {}, create: { id: uuid("401"), userId: ids.user, name: "Aunt obligation", amount: "5000.00", priority: "IMPORTANT", dueDay: 15 } });
+    await prisma.savingsGoal.upsert({ where: { id: ids.goal }, update: {}, create: { id: ids.goal, userId: ids.user, name: "Exit Fund", targetAmount: "20000.00", currentAmount: "20000.00" } });
+    for (const [index, amount] of ["100000.00", "250000.00", "500000.00"].entries()) {
+      await prisma.savingsMilestone.upsert({ where: { savingsGoalId_amount: { savingsGoalId: ids.goal, amount } }, update: {}, create: { id: uuid(String(500 + index)), savingsGoalId: ids.goal, amount } });
+    }
+    const foodDelivery = uuid("101");
+    for (const [index, sample] of [["Uber", "16811.02"], ["Uber Eats", "29248.10"], ["Internet", "2796.00"], ["Phone", "2500.00"], ["Uber One", "599.00"], ["Koko", "2700.00"]].entries()) {
+      const [merchant, amount] = sample;
+      const transactionId = uuid(String(600 + index));
+      const categoryId = merchant === "Uber Eats" ? foodDelivery : null;
+      await prisma.transaction.upsert({ where: { id: transactionId }, update: {}, create: { id: transactionId, userId: ids.user, kind: "EXPENSE", amount, effectiveDate: new Date("2026-08-28T00:00:00.000Z"), source: "MANUAL" } });
+      await prisma.transactionPosting.upsert({ where: { id: uuid(String(700 + index)) }, update: {}, create: { id: uuid(String(700 + index)), userId: ids.user, transactionId, accountId: ids.spending, categoryId, amount, direction: "DEBIT", merchant, effectiveDate: new Date("2026-08-28T00:00:00.000Z") } });
+    }
+  } finally { await prisma.$disconnect(); }
+}
+
+void main();

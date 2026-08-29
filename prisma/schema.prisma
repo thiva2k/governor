@@ -7,3 +7,684 @@ generator client {
 datasource db {
   provider = "postgresql"
 }
+
+enum AccountType {
+  SPENDING
+  SAVINGS
+  CASH
+  CREDIT
+  OTHER
+}
+
+enum SyncProvider {
+  MANUAL
+}
+
+enum SyncStatus {
+  MANUAL
+  ACTIVE
+  ERROR
+  DISCONNECTED
+}
+
+enum CategoryKind {
+  ESSENTIAL
+  DISCRETIONARY
+  SAVINGS
+  TRANSFER
+  INCOME
+}
+
+enum TransactionKind {
+  EXPENSE
+  INCOME
+  TRANSFER
+  SAVINGS
+  ADJUSTMENT
+}
+
+enum TransactionState {
+  POSTED
+  PENDING
+  VOIDED
+  REVERSED
+  AMENDED
+}
+
+enum PostingDirection {
+  DEBIT
+  CREDIT
+}
+
+enum PostingStatus {
+  PENDING
+  CLEARED
+  FAILED
+  CANCELLED
+}
+
+enum TransactionSource {
+  MANUAL
+  SYSTEM
+  QSTASH
+  IMPORT
+  PAYDAY
+  SCHEDULER
+}
+
+enum RecurringPriority {
+  ESSENTIAL
+  IMPORTANT
+  OPTIONAL
+}
+
+enum RecurringOccurrenceState {
+  PLANNED
+  GENERATED
+  DUE
+  OPEN
+  PAID
+  PARTIAL
+  OVERDUE
+  SKIPPED
+  CANCELLED
+}
+
+enum ImpulseState {
+  CREATED
+  PENDING
+  EXTENDED
+  DECISION
+  BOUGHT
+  SKIPPED
+  EXPIRED
+}
+
+enum SavingsGoalState {
+  ACTIVE
+  PAUSED
+  COMPLETED
+}
+
+enum SavingsMilestoneState {
+  LOCKED
+  ELIGIBLE
+  REACHED_PENDING_REVIEW
+  UNLOCKED
+}
+
+enum NotificationState {
+  UNSCHEDULED
+  SCHEDULED
+  ENQUEUED
+  SENT
+  STALE
+  FAILED
+  CANCELLED
+}
+
+enum NotificationDeliveryState {
+  PENDING
+  SENT
+  STALE
+  FAILED
+  DEAD_LETTER
+}
+
+enum OutboxState {
+  PENDING
+  PROCESSING
+  DISPATCHED
+  STALE
+  FAILED
+  DEAD_LETTER
+}
+
+enum ImportBatchState {
+  CREATED
+  PARSED
+  REVIEWING
+  COMMITTED
+  FAILED
+}
+
+enum ImportRowState {
+  PARSED
+  PENDING_RECONCILIATION
+  CONFLICT
+  USER_LOCKED
+  IMPORTED
+  SKIPPED
+}
+
+enum PaydayState {
+  OPEN
+  PROPOSED
+  CONFIRMED
+  ALLOCATED
+  ACTIVE
+  CLOSED
+}
+
+enum EmergencyMode {
+  OFF
+  WARN
+  ON
+  RESOLVED
+}
+
+enum MerchantRuleMatch {
+  EXACT
+  CONTAINS
+  REGEX
+}
+
+model User {
+  id                String               @id @default(uuid()) @db.Uuid
+  name              String?
+  email             String?              @unique
+  emailVerified     DateTime?            @db.Timestamptz(3)
+  image             String?
+  createdAt         DateTime             @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime             @updatedAt @db.Timestamptz(3)
+  settings          UserSettings?
+  financialAccounts FinancialAccount[]
+  categories        Category[]
+  transactions      Transaction[]
+  postings          TransactionPosting[]
+  budgets           Budget[]
+  recurringExpenses RecurringExpense[]
+  impulsePurchases  ImpulsePurchase[]
+  savingsGoals      SavingsGoal[]
+  notifications     Notification[]
+  outboxEvents      OutboxEvent[]
+  bankConnections   BankConnection[]
+  merchantRules     MerchantRule[]
+  importBatches     ImportBatch[]
+  paydayCycles      PaydayCycle[]
+  financialCheckins FinancialCheckin[]
+  weeklyReviews     WeeklyReview[]
+  auditLogs         AuditLog[]
+  pushSubscriptions PushSubscription[]
+  authAccounts      AuthAccount[]
+  sessions          Session[]
+}
+
+model UserSettings {
+  id                     String        @id @default(uuid()) @db.Uuid
+  userId                 String        @unique @db.Uuid
+  currency               String        @default("LKR") @db.VarChar(3)
+  timeZone               String        @default("Asia/Colombo")
+  monthlyIncome          Decimal       @default(0) @db.Decimal(14, 2)
+  safetyBuffer           Decimal       @default(0) @db.Decimal(14, 2)
+  emergencyThreshold     Decimal       @default(0) @db.Decimal(14, 2)
+  emergencyMode          EmergencyMode @default(OFF)
+  protectedSavingsHidden Boolean       @default(true)
+  cooldownRules          Json
+  createdAt              DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt              DateTime      @updatedAt @db.Timestamptz(3)
+  user                   User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model FinancialAccount {
+  id                 String               @id @default(uuid()) @db.Uuid
+  userId             String               @db.Uuid
+  name               String
+  bank               String?
+  accountType        AccountType
+  currentBalance     Decimal              @default(0) @db.Decimal(14, 2)
+  currency           String               @default("LKR") @db.VarChar(3)
+  isSpendingAccount  Boolean              @default(false)
+  isSavingsAccount   Boolean              @default(false)
+  isProtectedSavings Boolean              @default(false)
+  syncProvider       SyncProvider         @default(MANUAL)
+  syncStatus         SyncStatus           @default(MANUAL)
+  createdAt          DateTime             @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime             @updatedAt @db.Timestamptz(3)
+  user               User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  postings           TransactionPosting[]
+  importRows         ImportRow[]
+
+  @@index([userId, isSpendingAccount])
+  @@index([userId, isProtectedSavings])
+  @@map("Account")
+}
+
+model Category {
+  id                String               @id @default(uuid()) @db.Uuid
+  userId            String               @db.Uuid
+  name              String
+  kind              CategoryKind
+  isArchived        Boolean              @default(false)
+  createdAt         DateTime             @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime             @updatedAt @db.Timestamptz(3)
+  user              User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  postings          TransactionPosting[]
+  budgets           Budget[]
+  merchantRules     MerchantRule[]
+  recurringExpenses RecurringExpense[]
+  impulsePurchases  ImpulsePurchase[]
+
+  @@unique([userId, name])
+  @@index([userId, isArchived])
+}
+
+model Transaction {
+  id                    String               @id @default(uuid()) @db.Uuid
+  userId                String               @db.Uuid
+  kind                  TransactionKind
+  state                 TransactionState     @default(POSTED)
+  amount                Decimal              @db.Decimal(14, 2)
+  currency              String               @default("LKR") @db.VarChar(3)
+  effectiveDate         DateTime             @db.Date
+  notes                 String?
+  source                TransactionSource    @default(MANUAL)
+  idempotencyKey        String?              @unique
+  reversedAt            DateTime?            @db.Timestamptz(3)
+  replacesTransactionId String?              @unique @db.Uuid
+  createdAt             DateTime             @default(now()) @db.Timestamptz(3)
+  updatedAt             DateTime             @updatedAt @db.Timestamptz(3)
+  user                  User                 @relation(fields: [userId], references: [id], onDelete: Restrict)
+  replacesTransaction   Transaction?         @relation("TransactionReplacement", fields: [replacesTransactionId], references: [id], onDelete: Restrict)
+  replacement           Transaction?         @relation("TransactionReplacement")
+  postings              TransactionPosting[]
+
+  @@index([userId, effectiveDate])
+  @@index([userId, state, effectiveDate])
+}
+
+model TransactionPosting {
+  id                    String               @id @default(uuid()) @db.Uuid
+  userId                String               @db.Uuid
+  transactionId         String               @db.Uuid
+  accountId             String               @db.Uuid
+  categoryId            String?              @db.Uuid
+  recurringOccurrenceId String?              @db.Uuid
+  parentPostingId       String?              @db.Uuid
+  amount                Decimal              @db.Decimal(14, 2)
+  direction             PostingDirection
+  merchant              String?
+  effectiveDate         DateTime             @db.Date
+  notes                 String?
+  recurring             Boolean              @default(false)
+  source                TransactionSource    @default(MANUAL)
+  confidence            Decimal?             @db.Decimal(5, 4)
+  manuallyReviewed      Boolean              @default(false)
+  manuallyReviewedAt    DateTime?            @db.Timestamptz(3)
+  status                PostingStatus        @default(CLEARED)
+  reversed              Boolean              @default(false)
+  impulseReversal       Boolean              @default(false)
+  createdAt             DateTime             @default(now()) @db.Timestamptz(3)
+  user                  User                 @relation(fields: [userId], references: [id], onDelete: Restrict)
+  transaction           Transaction          @relation(fields: [transactionId], references: [id], onDelete: Restrict)
+  account               FinancialAccount     @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  category              Category?            @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  recurringOccurrence   RecurringOccurrence? @relation(fields: [recurringOccurrenceId], references: [id], onDelete: Restrict)
+  parentPosting         TransactionPosting?  @relation("PostingReversal", fields: [parentPostingId], references: [id], onDelete: Restrict)
+  reversalPostings      TransactionPosting[] @relation("PostingReversal")
+
+  @@index([userId, effectiveDate])
+  @@index([accountId, status, effectiveDate])
+  @@index([categoryId, effectiveDate])
+  @@index([transactionId])
+}
+
+model Budget {
+  id          String         @id @default(uuid()) @db.Uuid
+  userId      String         @db.Uuid
+  categoryId  String         @db.Uuid
+  name        String
+  limitAmount Decimal        @db.Decimal(14, 2)
+  isArchived  Boolean        @default(false)
+  createdAt   DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime       @updatedAt @db.Timestamptz(3)
+  user        User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category    Category       @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  periods     BudgetPeriod[]
+
+  @@unique([userId, categoryId])
+  @@index([userId, isArchived])
+}
+
+model BudgetPeriod {
+  id          String   @id @default(uuid()) @db.Uuid
+  budgetId    String   @db.Uuid
+  startDate   DateTime @db.Date
+  endDate     DateTime @db.Date
+  limitAmount Decimal  @db.Decimal(14, 2)
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @db.Timestamptz(3)
+  budget      Budget   @relation(fields: [budgetId], references: [id], onDelete: Cascade)
+
+  @@unique([budgetId, startDate])
+  @@index([startDate, endDate])
+}
+
+model RecurringExpense {
+  id          String                @id @default(uuid()) @db.Uuid
+  userId      String                @db.Uuid
+  categoryId  String?               @db.Uuid
+  name        String
+  amount      Decimal               @db.Decimal(14, 2)
+  priority    RecurringPriority
+  dueDay      Int
+  isEnabled   Boolean               @default(true)
+  isOneOff    Boolean               @default(false)
+  createdAt   DateTime              @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime              @updatedAt @db.Timestamptz(3)
+  user        User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category    Category?             @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  occurrences RecurringOccurrence[]
+
+  @@index([userId, isEnabled])
+}
+
+model RecurringOccurrence {
+  id                 String                   @id @default(uuid()) @db.Uuid
+  recurringExpenseId String                   @db.Uuid
+  dueDate            DateTime                 @db.Date
+  state              RecurringOccurrenceState @default(PLANNED)
+  amountDue          Decimal                  @db.Decimal(14, 2)
+  amountPaid         Decimal                  @default(0) @db.Decimal(14, 2)
+  version            Int                      @default(0)
+  createdAt          DateTime                 @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime                 @updatedAt @db.Timestamptz(3)
+  recurringExpense   RecurringExpense         @relation(fields: [recurringExpenseId], references: [id], onDelete: Restrict)
+  postings           TransactionPosting[]
+
+  @@unique([recurringExpenseId, dueDate])
+  @@index([state, dueDate])
+}
+
+model ImpulsePurchase {
+  id             String       @id @default(uuid()) @db.Uuid
+  userId         String       @db.Uuid
+  categoryId     String?      @db.Uuid
+  name           String
+  amount         Decimal      @db.Decimal(14, 2)
+  state          ImpulseState @default(CREATED)
+  dueAt          DateTime     @db.Timestamptz(3)
+  decidedAt      DateTime?    @db.Timestamptz(3)
+  extensionCount Int          @default(0)
+  version        Int          @default(0)
+  idempotencyKey String?      @unique
+  createdAt      DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime     @updatedAt @db.Timestamptz(3)
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category       Category?    @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+
+  @@index([userId, state, dueAt])
+}
+
+model SavingsGoal {
+  id            String             @id @default(uuid()) @db.Uuid
+  userId        String             @db.Uuid
+  name          String
+  targetAmount  Decimal            @db.Decimal(14, 2)
+  currentAmount Decimal            @default(0) @db.Decimal(14, 2)
+  state         SavingsGoalState   @default(ACTIVE)
+  createdAt     DateTime           @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime           @updatedAt @db.Timestamptz(3)
+  user          User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  milestones    SavingsMilestone[]
+
+  @@index([userId, state])
+}
+
+model SavingsMilestone {
+  id            String                @id @default(uuid()) @db.Uuid
+  savingsGoalId String                @db.Uuid
+  amount        Decimal               @db.Decimal(14, 2)
+  state         SavingsMilestoneState @default(LOCKED)
+  reviewedAt    DateTime?             @db.Timestamptz(3)
+  createdAt     DateTime              @default(now()) @db.Timestamptz(3)
+  savingsGoal   SavingsGoal           @relation(fields: [savingsGoalId], references: [id], onDelete: Cascade)
+
+  @@unique([savingsGoalId, amount])
+}
+
+model Notification {
+  id                 String                 @id @default(uuid()) @db.Uuid
+  userId             String                 @db.Uuid
+  type               String
+  state              NotificationState      @default(UNSCHEDULED)
+  effectiveLocalDate DateTime               @db.Date
+  dueAt              DateTime?              @db.Timestamptz(3)
+  version            Int                    @default(0)
+  idempotencyKey     String                 @unique
+  isRoutine          Boolean                @default(false)
+  isCritical         Boolean                @default(false)
+  payload            Json
+  createdAt          DateTime               @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime               @updatedAt @db.Timestamptz(3)
+  user               User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  deliveries         NotificationDelivery[]
+
+  @@index([userId, state, dueAt])
+  @@index([userId, effectiveLocalDate, isRoutine])
+}
+
+model NotificationDelivery {
+  id             String                    @id @default(uuid()) @db.Uuid
+  notificationId String                    @db.Uuid
+  state          NotificationDeliveryState @default(PENDING)
+  attempt        Int                       @default(0)
+  maxAttempts    Int                       @default(3)
+  idempotencyKey String                    @unique
+  dueAt          DateTime?                 @db.Timestamptz(3)
+  deliveredAt    DateTime?                 @db.Timestamptz(3)
+  payload        Json
+  createdAt      DateTime                  @default(now()) @db.Timestamptz(3)
+  notification   Notification              @relation(fields: [notificationId], references: [id], onDelete: Restrict)
+
+  @@index([state, dueAt])
+}
+
+model OutboxEvent {
+  id                 String      @id @default(uuid()) @db.Uuid
+  userId             String?     @db.Uuid
+  type               String
+  aggregateType      String
+  aggregateId        String      @db.Uuid
+  state              OutboxState @default(PENDING)
+  expectedState      String?
+  version            Int         @default(0)
+  idempotencyKey     String      @unique
+  effectiveLocalDate DateTime?   @db.Date
+  dueAt              DateTime?   @db.Timestamptz(3)
+  payload            Json
+  createdAt          DateTime    @default(now()) @db.Timestamptz(3)
+  processedAt        DateTime?   @db.Timestamptz(3)
+  user               User?       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([state, dueAt])
+  @@index([userId, effectiveLocalDate])
+}
+
+model BankConnection {
+  id           String       @id @default(uuid()) @db.Uuid
+  userId       String       @db.Uuid
+  provider     SyncProvider @default(MANUAL)
+  status       SyncStatus   @default(MANUAL)
+  externalId   String?
+  lastSyncedAt DateTime?    @db.Timestamptz(3)
+  createdAt    DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime     @updatedAt @db.Timestamptz(3)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, provider])
+}
+
+model MerchantRule {
+  id         String            @id @default(uuid()) @db.Uuid
+  userId     String            @db.Uuid
+  categoryId String?           @db.Uuid
+  matchType  MerchantRuleMatch
+  pattern    String
+  priority   Int               @default(0)
+  isEnabled  Boolean           @default(true)
+  createdAt  DateTime          @default(now()) @db.Timestamptz(3)
+  updatedAt  DateTime          @updatedAt @db.Timestamptz(3)
+  user       User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category   Category?         @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+
+  @@index([userId, matchType, priority])
+}
+
+model ImportBatch {
+  id                 String           @id @default(uuid()) @db.Uuid
+  userId             String           @db.Uuid
+  provider           SyncProvider     @default(MANUAL)
+  state              ImportBatchState @default(CREATED)
+  effectiveLocalDate DateTime         @db.Date
+  createdAt          DateTime         @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime         @updatedAt @db.Timestamptz(3)
+  user               User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  rows               ImportRow[]
+
+  @@index([userId, state, createdAt])
+}
+
+model ImportRow {
+  id                    String            @id @default(uuid()) @db.Uuid
+  importBatchId         String            @db.Uuid
+  accountId             String?           @db.Uuid
+  state                 ImportRowState    @default(PARSED)
+  providerTransactionId String?
+  fingerprint           String
+  merchant              String?
+  description           String?
+  amount                Decimal           @db.Decimal(14, 2)
+  effectiveDate         DateTime          @db.Date
+  raw                   Json
+  createdAt             DateTime          @default(now()) @db.Timestamptz(3)
+  importBatch           ImportBatch       @relation(fields: [importBatchId], references: [id], onDelete: Cascade)
+  account               FinancialAccount? @relation(fields: [accountId], references: [id], onDelete: Restrict)
+
+  @@unique([importBatchId, fingerprint])
+  @@index([providerTransactionId])
+  @@index([state, effectiveDate])
+}
+
+model PaydayCycle {
+  id           String             @id @default(uuid()) @db.Uuid
+  userId       String             @db.Uuid
+  state        PaydayState        @default(OPEN)
+  incomeAmount Decimal            @db.Decimal(14, 2)
+  paydayDate   DateTime           @db.Date
+  startDate    DateTime           @db.Date
+  endDate      DateTime           @db.Date
+  version      Int                @default(0)
+  createdAt    DateTime           @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime           @updatedAt @db.Timestamptz(3)
+  user         User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  allocations  PaydayAllocation[]
+
+  @@index([userId, state, paydayDate])
+}
+
+model PaydayAllocation {
+  id            String      @id @default(uuid()) @db.Uuid
+  paydayCycleId String      @db.Uuid
+  name          String
+  amount        Decimal     @db.Decimal(14, 2)
+  isReserved    Boolean     @default(false)
+  isRepresented Boolean     @default(false)
+  createdAt     DateTime    @default(now()) @db.Timestamptz(3)
+  paydayCycle   PaydayCycle @relation(fields: [paydayCycleId], references: [id], onDelete: Restrict)
+
+  @@index([paydayCycleId, isReserved, isRepresented])
+}
+
+model FinancialCheckin {
+  id                 String   @id @default(uuid()) @db.Uuid
+  userId             String   @db.Uuid
+  effectiveLocalDate DateTime @db.Date
+  notes              String?
+  createdAt          DateTime @default(now()) @db.Timestamptz(3)
+  user               User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, effectiveLocalDate])
+}
+
+model WeeklyReview {
+  id            String    @id @default(uuid()) @db.Uuid
+  userId        String    @db.Uuid
+  weekStartDate DateTime  @db.Date
+  completedAt   DateTime? @db.Timestamptz(3)
+  notes         String?
+  createdAt     DateTime  @default(now()) @db.Timestamptz(3)
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, weekStartDate])
+}
+
+model AuditLog {
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     String   @db.Uuid
+  entityType String
+  entityId   String   @db.Uuid
+  action     String
+  data       Json
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+  user       User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([userId, createdAt])
+  @@index([entityType, entityId])
+}
+
+model PushSubscription {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @db.Uuid
+  endpoint  String   @unique
+  p256dh    String
+  auth      String
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model AuthAccount {
+  id                String   @id @default(uuid()) @db.Uuid
+  userId            String   @db.Uuid
+  type              String
+  provider          String
+  providerAccountId String
+  refreshToken      String?  @map("refresh_token") @db.Text
+  accessToken       String?  @map("access_token") @db.Text
+  expiresAt         Int?     @map("expires_at")
+  tokenType         String?  @map("token_type")
+  scope             String?
+  idToken           String?  @map("id_token") @db.Text
+  sessionState      String?  @map("session_state")
+  createdAt         DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime @updatedAt @db.Timestamptz(3)
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+  @@map("AuthAccount")
+}
+
+model Session {
+  id           String   @id @default(uuid()) @db.Uuid
+  sessionToken String   @unique
+  userId       String   @db.Uuid
+  expires      DateTime @db.Timestamptz(3)
+  createdAt    DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime @updatedAt @db.Timestamptz(3)
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model VerificationToken {
+  id         String   @id @default(uuid()) @db.Uuid
+  identifier String
+  token      String
+  expires    DateTime @db.Timestamptz(3)
+
+  @@unique([identifier, token])
+}

@@ -1,0 +1,123 @@
+import fs from "node:fs";
+import path from "node:path";
+
+import { describe, expect, it } from "vitest";
+
+const root = process.cwd();
+const read = (file: string) => fs.readFileSync(path.join(root, file), "utf8");
+
+const coreModels = [
+  "User",
+  "UserSettings",
+  "FinancialAccount",
+  "Category",
+  "Transaction",
+  "TransactionPosting",
+  "Budget",
+  "BudgetPeriod",
+  "RecurringExpense",
+  "RecurringOccurrence",
+  "ImpulsePurchase",
+  "SavingsGoal",
+  "Notification",
+  "NotificationDelivery",
+  "OutboxEvent",
+  "BankConnection",
+  "MerchantRule",
+  "ImportBatch",
+  "ImportRow",
+  "PaydayCycle",
+  "PaydayAllocation",
+  "FinancialCheckin",
+  "WeeklyReview",
+  "AuditLog",
+  "PushSubscription",
+] as const;
+
+describe("Governor PostgreSQL schema contract", () => {
+  const schema = read("prisma/schema.prisma");
+  const migration = read("prisma/migrations/20260828_init_governor_mvp/migration.sql");
+  const seed = read("prisma/seed.ts");
+
+  it("models every core table and Auth.js adapter persistence with UUID ids", () => {
+    for (const model of coreModels) {
+      expect(schema, `${model} model missing`).toMatch(
+        new RegExp(`model\\s+${model}\\s+\\{`),
+      );
+    }
+
+    for (const model of ["AuthAccount", "Session", "VerificationToken"]) {
+      expect(schema, `${model} model missing`).toMatch(
+        new RegExp(`model\\s+${model}\\s+\\{`),
+      );
+    }
+
+    expect(schema.match(/@id[\s\S]{0,80}@db\.Uuid/g)?.length).toBeGreaterThanOrEqual(
+      coreModels.length + 3,
+    );
+    expect(schema).toContain('@@map("Account")');
+    expect(schema).toContain('@@map("AuthAccount")');
+  });
+
+  it("keeps decimal money and local dates distinct from UTC event timestamps", () => {
+    expect(schema).toMatch(/Decimal\s+@(?:default\([^)]*\)\s+)?@db\.Decimal\(14, 2\)/);
+    expect(schema).toMatch(/effectiveDate\s+DateTime\s+@db\.Date/);
+    expect(schema).toMatch(/dueDate\s+DateTime\s+@db\.Date/);
+    expect(schema).toMatch(/dueAt\s+DateTime\??\s+@db\.Timestamptz\(3\)/);
+    expect(schema).toMatch(/createdAt\s+DateTime\s+@default\(now\(\)\)\s+@db\.Timestamptz\(3\)/);
+  });
+
+  it("persists explicit workflow enums and owner-scoped indexes", () => {
+    for (const enumName of [
+      "TransactionKind",
+      "TransactionState",
+      "PostingStatus",
+      "RecurringOccurrenceState",
+      "ImpulseState",
+      "NotificationState",
+      "OutboxState",
+      "PaydayState",
+    ]) {
+      expect(schema).toMatch(new RegExp(`enum\\s+${enumName}\\s+\\{`));
+    }
+
+    expect(schema).toContain("@@index([userId, effectiveDate])");
+    expect(schema).toContain("@@index([userId, state, dueAt])");
+    expect(schema).toContain("@@index([state, dueDate])");
+    expect(schema).toContain("@@unique([provider, providerAccountId])");
+  });
+
+  it("uses authoritative SQL checks and partial uniques for high-value invariants", () => {
+    expect(migration).toContain('CHECK (NOT "isProtectedSavings" OR "isSavingsAccount")');
+    expect(migration).toContain('CHECK ("amount" > 0)');
+    expect(migration).toContain('"confidence" >= 0 AND "confidence" <= 1');
+    expect(migration).toContain('CHECK ("version" >= 0)');
+    expect(migration).toContain('"attempt" >= 0');
+    expect(migration).toContain('CREATE UNIQUE INDEX "FinancialAccount_one_spending_per_user"');
+    expect(migration).toContain('WHERE "isSpendingAccount" = true');
+    expect(migration).toContain('CREATE UNIQUE INDEX "FinancialAccount_one_protected_savings_per_user"');
+    expect(migration).toContain('WHERE "isProtectedSavings" = true');
+  });
+
+  it("configures idempotent TypeScript seed data for editable defaults and samples", () => {
+    expect(seed).toContain('user: "00000000-0000-4000-8000-000000000001"');
+    for (const value of [
+      "80000.00",
+      "18000.00",
+      "10000.00",
+      "2500.00",
+      "7000.00",
+      "599.00",
+      "20000.00",
+      "2700.00",
+      "5000.00",
+      "16811.02",
+      "29248.10",
+    ]) {
+      expect(seed).toContain(value);
+    }
+    expect(seed).toContain("Uber Eats");
+    expect(seed).toContain("upsert");
+    expect(seed).toContain("PrismaPg");
+  });
+});
