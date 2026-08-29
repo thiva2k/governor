@@ -63,6 +63,23 @@ describe("impulse route contract", () => {
     expect(command.scheduledDecisionTimeout).toMatchObject({ operation: "CREATE", type: "impulse.decision_timeout", dueAt: "2026-08-30T09:00:00.000Z", expectedState: "DECISION", expectedVersion: 0 });
   });
 
+  it("keeps intent as an independent persisted command field", () => {
+    const policy = parseImpulseCooldownPolicy({ ownerId: owner, ...trusted });
+    const command = createImpulseWriteCommand({
+      userId: owner,
+      id: "11111111-1111-4111-8111-999999999999",
+      item: "Night market",
+      reason: "I want to compare prices first",
+      intent: "WANT",
+      categoryId: category,
+      amount: "3000.00",
+      now: "2026-08-29T09:00:00.000Z",
+      idempotencyKey: "impulse-route-intent",
+    }, { ownerId: owner, policy, categoryIds: [category] });
+
+    expect(command.impulse).toMatchObject({ intent: "WANT", categoryId: category });
+  });
+
   it("builds create + decision transition commands and preserves idempotent callback semantics", () => {
     const policy = parseImpulseCooldownPolicy({ ownerId: owner, ...trusted });
     const command = createImpulseWriteCommand({

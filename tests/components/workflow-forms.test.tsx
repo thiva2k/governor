@@ -5,6 +5,7 @@ import {
   BudgetLimitForm,
   DailyCheckinForm,
   ImpulseCooldownForm,
+  ImpulseDecisionForm,
   PaydayAllocationEditorForm,
   PaydayProposalForm,
   RecurringExpenseForm,
@@ -31,10 +32,24 @@ describe("Task 16 workflow forms", () => {
     expect((screen.getByRole("button", { name: "Save obligation" }) as HTMLButtonElement).disabled).toBe(false);
     expect((screen.getByRole("button", { name: "Save check-in" }) as HTMLButtonElement).disabled).toBe(false);
     expect(screen.getByLabelText("Reason if no")).not.toBeNull();
+    expect(screen.getByRole("group", { name: "Need or want?" })).not.toBeNull();
+    expect(screen.getByLabelText("Need")).not.toBeNull();
+    expect(screen.getByLabelText("Want")).not.toBeNull();
+    expect(screen.getByLabelText("Not sure")).not.toBeNull();
     expect(screen.getByDisplayValue("7")).not.toBeNull();
     expect(screen.getByLabelText("Allocation name 1")).not.toBeNull();
     expect(screen.getAllByLabelText("Idempotency key")).toHaveLength(6);
     expect(screen.queryByText(/write adapter is configured/i)).toBeNull();
+  });
+
+  it("uses calm active-cooldown friction and direct decision labels", () => {
+    const action = async () => {};
+    render(<ImpulseDecisionForm action={action} impulseId="impulse-1" version={2} />);
+
+    expect(screen.getByText("Do you still want this?")).not.toBeNull();
+    expect(screen.getByRole("button", { name: "BUY" })).not.toBeNull();
+    expect(screen.getByRole("button", { name: "SKIP" })).not.toBeNull();
+    expect(screen.getByRole("button", { name: "EXTEND WAIT" })).not.toBeNull();
   });
 
   it("rotates its idempotency key only after a successful operation, retaining the exact key for a retry", async () => {

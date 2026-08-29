@@ -15,13 +15,13 @@ function sum(values: readonly string[]): string {
 export async function getTransactionPageData(userId: string) {
   const prisma = getPrisma();
   const [transactions, accounts, categories, imports] = await Promise.all([
-    prisma.transaction.findMany({ where: { userId }, orderBy: [{ effectiveDate: "desc" }, { createdAt: "desc" }], take: 50, select: { id: true, kind: true, state: true, amount: true, currency: true, effectiveDate: true, notes: true, version: true } }),
+    prisma.transaction.findMany({ where: { userId }, orderBy: [{ effectiveDate: "desc" }, { createdAt: "desc" }], take: 50, select: { id: true, kind: true, state: true, amount: true, currency: true, effectiveDate: true, notes: true, version: true, postings: { where: { merchant: { not: null } }, orderBy: { createdAt: "asc" }, take: 1, select: { merchant: true } } } }),
     prisma.financialAccount.findMany({ where: { userId }, select: { id: true, name: true, isSpendingAccount: true } }),
     prisma.category.findMany({ where: { userId, isArchived: false }, select: { id: true, name: true } }),
     prisma.importBatch.findMany({ where: { userId }, orderBy: { createdAt: "desc" }, take: 1, select: { id: true, state: true, version: true, createdAt: true, rows: { select: { id: true, state: true, version: true, amount: true, effectiveDate: true, merchant: true, description: true, userLocked: true } } } }),
   ]);
   return Object.freeze({
-    transactions: Object.freeze(transactions.map((transaction) => Object.freeze({ ...transaction, amount: transaction.amount.toFixed(2), effectiveDate: dateOnly(transaction.effectiveDate) }))),
+    transactions: Object.freeze(transactions.map(({ postings, ...transaction }) => Object.freeze({ ...transaction, merchant: postings[0]?.merchant ?? null, amount: transaction.amount.toFixed(2), effectiveDate: dateOnly(transaction.effectiveDate) }))),
     accounts: Object.freeze(accounts), categories: Object.freeze(categories),
     latestImport: imports[0] === undefined ? null : Object.freeze({ id: imports[0].id, state: imports[0].state, version: imports[0].version, createdAt: imports[0].createdAt.toISOString(), rows: Object.freeze(imports[0].rows.map((row) => Object.freeze({ ...row, amount: row.amount.toFixed(2), effectiveDate: dateOnly(row.effectiveDate) }))) }),
   });
@@ -82,7 +82,7 @@ export async function getRecurringPageData(userId: string, now = new Date()) {
 }
 
 export async function getImpulsePageData(userId: string) {
-  const impulses = await getPrisma().impulsePurchase.findMany({ where: { userId }, orderBy: { createdAt: "desc" }, take: 30, select: { id: true, name: true, reason: true, amount: true, state: true, dueAt: true, decisionExpiresAt: true, version: true } });
+  const impulses = await getPrisma().impulsePurchase.findMany({ where: { userId }, orderBy: { createdAt: "desc" }, take: 30, select: { id: true, name: true, reason: true, intent: true, amount: true, state: true, dueAt: true, decisionExpiresAt: true, version: true } });
   return Object.freeze(impulses.map((impulse) => Object.freeze({ ...impulse, amount: impulse.amount.toFixed(2), dueAt: impulse.dueAt.toISOString(), decisionExpiresAt: impulse.decisionExpiresAt?.toISOString() ?? null })));
 }
 

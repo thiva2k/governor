@@ -13,6 +13,7 @@ export interface ManualTransactionRequest {
   readonly accountId: string;
   readonly counterAccountId?: string;
   readonly categoryId?: string;
+  readonly merchant?: string;
   readonly notes?: string;
   readonly idempotencyKey: string;
 }
@@ -26,10 +27,18 @@ function stableUuid(seed: string): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 }
 
+function boundedMerchant(value: string | undefined): string | undefined {
+  if (value === undefined) return undefined;
+  const merchant = value.trim();
+  if (merchant.length === 0 || merchant.length > 200) throw new RangeError("Merchant must be between 1 and 200 characters");
+  return merchant;
+}
+
 export function createManualTransactionWriter(): ManualTransactionWriter {
   const prisma = getPrisma();
   return {
     async create(request) {
+      const merchant = boundedMerchant(request.merchant);
       const transactionId = stableUuid(`manual-transaction:${request.userId}:${request.idempotencyKey}`);
       const accountIds = [request.accountId, request.counterAccountId].filter((id): id is string => id !== undefined);
       const accounts = await prisma.financialAccount.findMany({ where: { userId: request.userId, id: { in: accountIds } }, select: { id: true, userId: true } });
@@ -61,7 +70,7 @@ export function createManualTransactionWriter(): ManualTransactionWriter {
           return Object.freeze({ id: transactionId, duplicate: true });
         }
         await tx.transaction.create({ data: { id: transactionId, userId: request.userId, kind: request.kind, state: "POSTED", amount: request.amount, currency: "LKR", effectiveDate: new Date(`${request.effectiveDate}T00:00:00.000Z`), notes: request.notes, source: "MANUAL", idempotencyKey: request.idempotencyKey } });
-        await tx.transactionPosting.createMany({ data: command.postings.map((posting) => ({ id: posting.id, userId: request.userId, transactionId, accountId: posting.accountId, categoryId: request.kind === "EXPENSE" && posting.direction === "DEBIT" ? request.categoryId : undefined, amount: posting.amount, direction: posting.direction, status: posting.status, effectiveDate: new Date(`${request.effectiveDate}T00:00:00.000Z`), notes: request.notes, source: "MANUAL" })) });
+        await tx.transactionPosting.createMany({ data: command.postings.map((posting) => ({ id: posting.id, userId: request.userId, transactionId, accountId: posting.accountId, categoryId: request.kind === "EXPENSE" && posting.direction === "DEBIT" ? request.categoryId : undefined, amount: posting.amount, direction: posting.direction, status: posting.status, merchant, effectiveDate: new Date(`${request.effectiveDate}T00:00:00.000Z`), notes: request.notes, source: "MANUAL" })) });
         await tx.auditLog.create({ data: { userId: request.userId, entityType: "Transaction", entityId: transactionId, action: command.audit.action, data: command.audit.payload } });
         await tx.outboxEvent.create({ data: { userId: request.userId, type: command.outbox.type, aggregateType: "Transaction", aggregateId: transactionId, idempotencyKey: command.outbox.idempotencyKey, payload: command.outbox.payload } });
         return Object.freeze({ id: transactionId, duplicate: false });

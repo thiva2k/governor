@@ -100,6 +100,12 @@ enum ImpulseState {
   EXPIRED
 }
 
+enum ImpulseIntent {
+  NEED
+  WANT
+  NOT_SURE
+}
+
 enum CheckinReason {
   UNEXPECTED_EXPENSE
   IMPULSE_PURCHASE
@@ -424,6 +430,7 @@ model ImpulsePurchase {
   categoryId     String?      @db.Uuid
   name           String
   reason         String
+  intent         ImpulseIntent @default(NOT_SURE)
   amount         Decimal      @db.Decimal(14, 2)
   state          ImpulseState @default(CREATED)
   dueAt          DateTime     @db.Timestamptz(3)
