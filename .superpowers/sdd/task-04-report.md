@@ -99,8 +99,8 @@ the financial SQL table `Account` remains untouched.
 
 ## Commit
 
-Pending final green task-scoped commit using `thiva2k
-<178917250+thiva2k@users.noreply.github.com>`.
+`20c1e2f5124988de218babf475c0eec4f3972281` — `feat(auth): add GitHub OAuth
+boundary`, authored by `thiva2k <178917250+thiva2k@users.noreply.github.com>`.
 
 ## Concern
 
