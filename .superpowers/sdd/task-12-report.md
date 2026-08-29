@@ -7,6 +7,12 @@
 - `301f4e0` `test(task12): align checkin window with Colombo time`
 - `f02b469` `test(task12): enforce valid checkin and dedupe fixtures`
 - `8602e63` `feat(task12): add impulse cooldown and daily checkins`
+- `14658cd` `test(task12): cover reviewer correction contracts`
+- `c052e1a` `test(task12): align duplicate analytics expectation`
+- `596a079` `test(task12): narrow create command descriptor`
+- `6ac3bee` `test(task12): narrow optional create descriptor`
+- `985d700` `test(task12): cover terminal impulse callback suppression`
+- `a8a9131` `fix(task12): harden impulse and checkin contracts`
 
 All commits use `thiva2k <178917250+thiva2k@users.noreply.github.com>` as author and committer.
 
@@ -24,12 +30,14 @@ pnpm test:unit tests/unit/app/impulse/impulse-state-machine.test.ts \
 
 The RED tests were corrected before implementation to cover an explicit optional-cooldown bypass, a real Asia/Colombo post-opening instant, and fail-closed conflicting duplicate snapshots. No production implementation was present in any RED commit.
 
+The reviewer-correction RED commit then failed on the missing canonical seed policy, trusted transition-CAS contract, trusted check-in clock, terminal cooling average, and dropped database default. The correction production commit followed only after those tests failed.
+
 ## GREEN evidence
 
-- Focused unit tests: 3 files, 12 tests passed.
-- Focused impulse integration test: 1 file, 3 tests passed.
-- Full unit suite: 17 files, 121 tests passed.
-- Full integration suite against disposable PostgreSQL 16: 3 files, 10 passed, 1 skipped.
+- Focused unit tests: 2 files, 9 tests passed.
+- Focused integration tests: 2 files, 11 tests passed; impulse route contract subsequently 5 tests passed.
+- Full unit suite: 17 files, 123 tests passed.
+- Full integration suite against disposable PostgreSQL 16: 3 files, 12 passed, 1 skipped.
 - `pnpm typecheck`: no errors.
 - `pnpm lint`: exit 0; 37 existing generated-Prisma unused-disable warnings, no errors.
 - `pnpm exec prisma validate`: schema valid.
@@ -48,9 +56,11 @@ All migrations have been successfully applied.
 
 `prisma migrate status` then reported the database schema up to date.
 
+`pnpm test:integration:db` also seeded twice, parsed the canonical shared editable cooldown policy, and proved a direct `FinancialCheckin` insert without `followedPlan` is rejected after the migration drops its temporary backfill default.
+
 ## Risks and follow-up
 
 - `pnpm build` using default Turbopack is blocked in this execution environment by its internal process-port restriction. The documented webpack fallback completed successfully.
 - Component tests have no matching test files and exit 0.
 - E2E cannot launch because Playwright's `chromium_headless_shell-1234` executable is absent. The browser installer was invoked repeatedly but did not create that directory; this is an environment/tool-cache blocker, not a Task 12 assertion failure.
-- Existing check-ins are backfilled as `followedPlan = true` by the forward migration because historical answer data was not present; all newly-created check-ins require an explicit factual answer and enforce reason consistency.
+- Existing check-ins are backfilled as `followedPlan = true` because historical answer data was not present. The migration immediately drops that temporary default, so every future insert must provide an explicit factual answer and satisfy the reason consistency constraint.
