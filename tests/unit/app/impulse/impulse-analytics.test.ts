@@ -49,9 +49,18 @@ describe("impulse analytics", () => {
       expiredCount: 1,
       avoidedCount: 2,
       totalMoneyAvoided: "50.00",
-      averageCoolingOffMinutes: "25.00",
+      averageCoolingOffMinutes: "21.67",
       largestAvoidedPurchase: "30.00",
     });
+  });
+
+  it("includes bought decisions and returns a decimal-string average in minutes", () => {
+    const summary = summarizeImpulseAnalytics({ owner, impulses: [
+      { ...base[0], decidedAt: "2026-08-29T09:00:01.000Z" },
+      { ...base[1], createdAt: "2026-08-29T10:00:00.000Z", decidedAt: "2026-08-29T10:00:02.000Z" },
+    ] });
+
+    expect(summary.averageCoolingOffMinutes).toBe("0.03");
   });
 
   it("deduplicates identical snapshots and fails closed on conflicting duplicate rows", () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { parseImpulseCooldownPolicy } from "../../../src/lib/domain/impulse";
+import { DEFAULT_IMPULSE_COOLDOWN_RULES, parseImpulseCooldownPolicy } from "../../../src/lib/domain/impulse";
 import { createDailyCheckinCommand } from "../../../src/lib/checkin/checkin-service";
 import { createImpulseWriteCommand } from "../../../src/lib/app/impulse/impulse-service";
 
@@ -20,6 +20,16 @@ const trusted = {
 };
 
 describe("impulse route contract", () => {
+  it("parses the canonical editable seed policy and safely accepts legacy settings", () => {
+    expect(parseImpulseCooldownPolicy({ ownerId: owner, version: 1, cooldownRules: DEFAULT_IMPULSE_COOLDOWN_RULES }).tiers).toHaveLength(4);
+    expect(parseImpulseCooldownPolicy({ ownerId: owner, version: 1, cooldownRules: [
+      { maximum: "2000.00", durationMinutes: 30 },
+      { minimum: "2000.00", maximum: "5000.00", durationMinutes: 120 },
+      { minimum: "5000.00", maximum: "15000.00", durationMinutes: 1440 },
+      { minimum: "15000.01", durationMinutes: 4320 },
+    ] }).tiers.map((tier) => tier.waitMinutes)).toEqual([30, 120, 1440, 4320]);
+  });
+
   it("requires a conscious choice before bypassing an optional cooldown", () => {
     const policy = parseImpulseCooldownPolicy({ ownerId: owner, ...trusted });
 
@@ -68,31 +78,24 @@ describe("impulse route contract", () => {
 
     const decision = createImpulseWriteCommand({
       action: "due_reached",
-      impulse: {
-        id: command.impulse.id,
-        userId: owner,
-        categoryId: category,
-        state: command.impulse.state,
-        amount: command.impulse.amount,
-        version: command.impulse.version,
-        extensionCount: command.impulse.extensionCount,
-      },
-      dueAt: command.impulse.dueAt,
-      now: "2026-08-29T11:00:00.000Z",
+      id: command.impulse.id,
+      expectedState: "PENDING",
+      expectedVersion: 0,
       idempotencyKey: "impulse-route-decision",
-    }, { ownerId: owner, policy, categoryIds: [category] });
+    }, { ownerId: owner, policy, categoryIds: [category], now: "2026-08-29T11:00:00.000Z", impulse: command.impulse });
 
-    expect(decision.impulse.operation).toBe("PATCH");
-    expect(decision.impulse.state).toBe("DECISION");
+    expect(decision.impulse).toMatchObject({ id: command.impulse.id, userId: owner, expectedState: "PENDING", expectedVersion: 0, nextState: "DECISION", nextVersion: 1 });
     expect(decision.outbox.type).toBe("impulse.state_changed");
+    expect(decision.scheduledNotification).toBeUndefined();
+    expect(decision.decisionReady).toMatchObject({ expectedState: "DECISION", expectedVersion: 1 });
 
     expect(() => createImpulseWriteCommand({
       action: "due_reached",
-      impulse: decision.impulse,
-      dueAt: command.impulse.dueAt,
-      now: "2026-08-29T10:00:00.000Z",
+      id: command.impulse.id,
+      expectedState: "PENDING",
+      expectedVersion: 0,
       idempotencyKey: "impulse-route-early",
-    }, { ownerId: owner, policy, categoryIds: [category] })).toThrow("stale");
+    }, { ownerId: owner, policy, categoryIds: [category], now: "2026-08-29T10:00:00.000Z", impulse: command.impulse })).toThrow("stale");
   });
 
   it("emits a clean check-in command without shameful duplication semantics", () => {
@@ -102,14 +105,13 @@ describe("impulse route contract", () => {
       followedPlan: false,
       reason: "TRANSPORT",
       idempotencyKey: "route-checkin-1",
-      now: "2026-08-29T14:00:00.000Z",
       notes: "   trimmed note   ",
     }, {
       userId: owner,
       zone: "Asia/Colombo",
       openingWallTime: "19:00",
       closingLocalDate: "2026-08-29",
-    }, { effectiveDates: [] });
+    }, { effectiveDates: [] }, { now: "2026-08-29T14:00:00.000Z" });
 
     expect(checkin.command.followedPlan).toBe(false);
     expect(checkin.command.notes).toBe("trimmed note");
