@@ -27,6 +27,10 @@ const baseIntent = {
   payload: { safeToSpend: "8420.00" },
 };
 
+class NonJsonPayload {
+  safeToSpend = "8420.00";
+}
+
 describe("notification intent and outbox contracts", () => {
   it("creates deterministic schema-executable notification, audit, and outbox records from an owner-scoped routine snapshot", () => {
     const command = createNotificationWriteCommand({ ...baseIntent, snapshot: { ownerId: ids.owner, routineIntentExists: false } });
@@ -53,6 +57,7 @@ describe("notification intent and outbox contracts", () => {
       { ...baseIntent, payload: { accountNumber: "1234567890" } },
       { ...baseIntent, payload: { unsafe: Number.NaN } },
       { ...baseIntent, payload: { safeToSpend: new Date() } },
+      { ...baseIntent, payload: new NonJsonPayload() },
       { ...baseIntent, payload: { safeToSpend: "8420.00", vapidPrivateKey: "must-never-enter-a-dto" } },
       { ...baseIntent, payload: { text: "You should feel ashamed" } },
     ]) expect(() => createNotificationIntent(invalid)).toThrow();
