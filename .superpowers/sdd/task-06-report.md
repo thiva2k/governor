@@ -7,6 +7,8 @@
 - `transitionTransactionState` and `transitionPostingState` return immutable, incremented version descriptors and reject same-state or terminal transitions.
 - `createTransactionWriteCommand`, `createTransactionStateTransitionCommand`, and `createReversalWriteCommand` validate unknown command input with Zod and return declarative header/postings/CAS/audit/outbox descriptors; they do not write to Prisma.
 - A reversal transaction ID is deterministic (`reversal:<source transaction id>`); every inverse posting ID is deterministic and records `parentPostingId`.
+- Partial settlement requires a caller-supplied `SettlementIdFactory`. Every split pending posting yields a UUID residual create record; every settled source posting yields an explicit versioned CAS update. Fully unallocated pending postings remain unchanged, and cleared/pending IDs never overlap.
+- Transaction commands keep `idempotencyKey` on the transaction header. Reversal posting CAS records include user ID, expected version, `expectedReversed: false`, next version, and `reversed: true`.
 
 ## RED evidence
 
@@ -21,6 +23,12 @@ rtk pnpm test:unit tests/unit/domain/ledger.test.ts tests/unit/app/transactions/
 ```
 
 Result: failed with two failed suites because `src/lib/domain/ledger` and `src/lib/app/transactions/transaction-service` did not yet exist. The first attempt also established that the isolated worktree lacked `node_modules` (`vitest: command not found`); lockfile-pinned dependencies were then installed before rerunning the intended RED command.
+
+## Review-correction RED evidence
+
+Tests-only regression commit: `2d04b093444a97c94f27c600f29ec5508fba0abe`
+
+The focused command failed with five regression failures covering duplicate partial-settlement IDs/no persistence descriptors, missing header idempotency, fabricated state-transition headers, and incomplete stale-version/reversal CAS protection. The test-only commit also updates the pre-review transition/settlement assertions to the corrected persistence-safe contracts.
 
 ## GREEN evidence
 
@@ -39,6 +47,9 @@ rtk lint .
 
 rtk proxy pnpm exec prisma validate
 # PASS: prisma/schema.prisma valid
+
+rtk proxy pnpm exec next build --webpack (outside the filesystem sandbox)
+# PASS: compiled, TypeScript, static generation, and build traces
 ```
 
 Prisma client generation was required for TypeScript resolution and was run without changing schema or migrations.
@@ -52,9 +63,11 @@ Build error occurred
 Error: Could not parse output from TypeScript's --showConfig.
 ```
 
-The direct `rtk proxy pnpm exec tsc --showConfig` command succeeds, and `rtk tsc --noEmit` is clean. This is an existing Next 16.3.3 / TypeScript 6.0.2 build-tool compatibility concern outside the Task 06 file scope. No package, Next, TypeScript, schema, or migration change was made to work around it.
+The direct `rtk proxy pnpm exec tsc --showConfig` command succeeds, and `rtk tsc --noEmit` is clean. The same Webpack command succeeds outside the filesystem sandbox, which confirms this is a sandbox-specific Next/TypeScript configuration-parsing limitation rather than an application build failure. No package, Next, TypeScript, schema, or migration change was made to work around it.
 
 ## Commits
 
 - `8182db77d8a45cc05b8411a94a9df12edfcce057` — tests-only RED state
-- GREEN implementation commit: current `HEAD` (its final SHA is supplied in the review handoff).
+- `f37af21b7f1d8994e1b8beb235da02e2cc2f2ace` — original GREEN implementation
+- `2d04b093444a97c94f27c600f29ec5508fba0abe` — review-correction tests-only RED state
+- Review-correction GREEN implementation commit: current `HEAD` (its final SHA is supplied in the review handoff).

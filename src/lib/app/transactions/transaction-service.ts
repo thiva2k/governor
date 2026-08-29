@@ -2,7 +2,10 @@ import {
   createReversalPostings,
   postingSetAmount,
   validatePostingSet,
+  type LedgerDirection,
   type LedgerPosting,
+  type LedgerPostingStatus,
+  type LedgerTransactionKind,
 } from "../../domain/ledger";
 import {
   createTransactionInputSchema,
@@ -11,12 +14,14 @@ import {
   type ReversalInput,
 } from "./transaction-schemas";
 import { transitionTransactionState } from "./transaction-state";
+import type { TransactionState } from "./transaction-state";
 
 interface TransactionHeader {
   readonly id: string;
   readonly userId: string;
-  readonly kind: string;
-  readonly state: string;
+  readonly idempotencyKey: string;
+  readonly kind: LedgerTransactionKind;
+  readonly state: TransactionState;
   readonly amount: string;
   readonly currency: string;
   readonly effectiveDate: string;
@@ -27,24 +32,36 @@ interface PostingWrite {
   readonly id: string;
   readonly accountId: string;
   readonly amount: string;
-  readonly direction: string;
-  readonly status: string;
+  readonly direction: LedgerDirection;
+  readonly status: LedgerPostingStatus;
   readonly parentPostingId?: string;
 }
 
-interface CompareAndSet {
-  readonly aggregate: "transaction" | "posting";
+interface TransactionCompareAndSet {
+  readonly aggregate: "transaction";
   readonly id: string;
+  readonly userId: string;
   readonly expectedVersion: number;
-  readonly nextState?: string;
-  readonly nextVersion?: number;
-  readonly reversed?: boolean;
+  readonly nextState: TransactionState;
+  readonly nextVersion: number;
 }
+
+interface PostingCompareAndSet {
+  readonly aggregate: "posting";
+  readonly id: string;
+  readonly userId: string;
+  readonly expectedVersion: number;
+  readonly expectedReversed: false;
+  readonly nextVersion: number;
+  readonly reversed: true;
+}
+
+type CompareAndSet = TransactionCompareAndSet | PostingCompareAndSet;
 
 interface ReversalSourceSnapshot {
   readonly id: string;
   readonly kind: string;
-  readonly state: string;
+  readonly state: TransactionState;
   readonly version: number;
   readonly amount: string;
   readonly currency: string;
@@ -53,8 +70,8 @@ interface ReversalSourceSnapshot {
     readonly id: string;
     readonly accountId: string;
     readonly amount: string;
-    readonly direction: string;
-    readonly status: string;
+    readonly direction: LedgerDirection;
+    readonly status: LedgerPostingStatus;
     readonly expectedVersion: number;
     readonly reversed: boolean;
   }[];
@@ -65,15 +82,17 @@ export interface AtomicTransactionWriteCommand {
   readonly postings: readonly PostingWrite[];
   readonly compareAndSet: readonly CompareAndSet[];
   readonly audit: {
-    readonly action: string;
+    readonly action: "transaction.created" | "transaction.reversed" | "transaction.state_changed";
     readonly entityId: string;
-    readonly payload: { readonly transactionId: string; readonly kind: string; readonly state: string; readonly amount: string };
+    readonly payload:
+      | { readonly transactionId: string; readonly kind: LedgerTransactionKind; readonly state: TransactionState; readonly amount: string }
+      | { readonly transactionId: string; readonly previousState: TransactionState; readonly nextState: TransactionState; readonly expectedVersion: number; readonly nextVersion: number };
   };
   readonly outbox: {
-    readonly type: string;
+    readonly type: "transaction.created" | "transaction.reversed" | "transaction.state_changed";
     readonly aggregateId: string;
     readonly idempotencyKey: string;
-    readonly payload: { readonly transactionId: string; readonly state: string };
+    readonly payload: { readonly transactionId: string; readonly state: TransactionState };
   };
   readonly source?: ReversalSourceSnapshot;
 }
@@ -119,7 +138,10 @@ function assertReversalEligible(source: ReversalInput["source"], postings: reado
   }
 }
 
-function audit(action: string, header: TransactionHeader): AtomicTransactionWriteCommand["audit"] {
+function audit(
+  action: AtomicTransactionWriteCommand["audit"]["action"],
+  header: TransactionHeader,
+): AtomicTransactionWriteCommand["audit"] {
   return {
     action,
     entityId: header.id,
@@ -127,11 +149,14 @@ function audit(action: string, header: TransactionHeader): AtomicTransactionWrit
   };
 }
 
-function outbox(type: string, header: TransactionHeader, idempotencyKey: string): AtomicTransactionWriteCommand["outbox"] {
+function outbox(
+  type: AtomicTransactionWriteCommand["outbox"]["type"],
+  header: TransactionHeader,
+): AtomicTransactionWriteCommand["outbox"] {
   return {
     type,
     aggregateId: header.id,
-    idempotencyKey,
+    idempotencyKey: header.idempotencyKey,
     payload: { transactionId: header.id, state: header.state },
   };
 }
@@ -154,6 +179,7 @@ export function createTransactionWriteCommand(input: unknown): AtomicTransaction
   const header: TransactionHeader = {
     id: command.transaction.id,
     userId: command.userId,
+    idempotencyKey: command.idempotencyKey,
     kind: command.transaction.kind,
     state: command.transaction.state,
     amount: command.transaction.amount.raw,
@@ -163,35 +189,56 @@ export function createTransactionWriteCommand(input: unknown): AtomicTransaction
   return Object.freeze({
     header,
     postings: writePostings(postings),
-    compareAndSet: [{ aggregate: "transaction" as const, id: header.id, expectedVersion: command.transaction.expectedVersion }],
+    compareAndSet: [{
+      aggregate: "transaction" as const,
+      id: header.id,
+      userId: command.userId,
+      expectedVersion: command.transaction.expectedVersion,
+      nextState: header.state,
+      nextVersion: command.transaction.expectedVersion,
+    }],
     audit: audit("transaction.created", header),
-    outbox: outbox("transaction.created", header, command.idempotencyKey),
+    outbox: outbox("transaction.created", header),
   });
 }
 
 export function createTransactionStateTransitionCommand(input: unknown): AtomicTransactionWriteCommand {
   const command = transactionTransitionInputSchema.parse(input);
-  const transition = transitionTransactionState(command.currentState, command.nextState, command.expectedVersion);
+  const transition = transitionTransactionState(command.transaction.state, command.nextState, command.transaction.expectedVersion);
   const header: TransactionHeader = {
-    id: command.transactionId,
+    id: command.transaction.id,
     userId: command.userId,
-    kind: "ADJUSTMENT",
+    idempotencyKey: command.idempotencyKey,
+    kind: command.transaction.kind,
     state: transition.nextState,
-    amount: "0.00",
-    currency: "LKR",
-    effectiveDate: "1970-01-01",
+    amount: command.transaction.amount.raw,
+    currency: command.transaction.currency,
+    effectiveDate: command.transaction.effectiveDate,
   };
   return Object.freeze({
     header,
     postings: [],
-    compareAndSet: [{ aggregate: "transaction" as const, id: command.transactionId, expectedVersion: command.expectedVersion, ...transition }],
-    audit: audit("transaction.state_changed", header),
-    outbox: outbox("transaction.state_changed", header, command.idempotencyKey),
+    compareAndSet: [{ aggregate: "transaction" as const, id: command.transaction.id, userId: command.userId, expectedVersion: command.transaction.expectedVersion, ...transition }],
+    audit: {
+      action: "transaction.state_changed" as const,
+      entityId: header.id,
+      payload: {
+        transactionId: header.id,
+        previousState: command.transaction.state,
+        nextState: transition.nextState,
+        expectedVersion: command.transaction.expectedVersion,
+        nextVersion: transition.nextVersion,
+      },
+    },
+    outbox: outbox("transaction.state_changed", header),
   });
 }
 
 export function createReversalWriteCommand(input: unknown): ReversalTransactionWriteCommand {
   const command = reversalInputSchema.parse(input);
+  if (command.source.version !== command.source.expectedVersion || command.source.postings.some((posting) => posting.version !== posting.expectedVersion)) {
+    throw new RangeError("A reversal cannot use stale expected versions");
+  }
   const sourcePostings = toLedgerPostings(command.source.postings);
   validatePostingSet(sourcePostings);
   assertReversalEligible(command.source, sourcePostings);
@@ -203,6 +250,7 @@ export function createReversalWriteCommand(input: unknown): ReversalTransactionW
   const header: TransactionHeader = {
     id: reversalId,
     userId: command.userId,
+    idempotencyKey: command.idempotencyKey,
     kind: command.source.kind,
     state: "POSTED",
     amount: command.source.amount.raw,
@@ -210,16 +258,24 @@ export function createReversalWriteCommand(input: unknown): ReversalTransactionW
     effectiveDate: command.source.effectiveDate,
     replacesTransactionId: command.source.id,
   };
-  const sourceTransition = transitionTransactionState(command.source.state, "REVERSED", command.source.version);
+  const sourceTransition = transitionTransactionState(command.source.state, "REVERSED", command.source.expectedVersion);
   return Object.freeze({
     header,
     postings: writePostings(postings),
     compareAndSet: [
-      { aggregate: "transaction" as const, id: command.source.id, expectedVersion: command.source.version, ...sourceTransition },
-      ...command.source.postings.map((posting) => ({ aggregate: "posting" as const, id: posting.id, expectedVersion: posting.expectedVersion, reversed: true })),
+      { aggregate: "transaction" as const, id: command.source.id, userId: command.userId, expectedVersion: command.source.expectedVersion, ...sourceTransition },
+      ...command.source.postings.map((posting) => ({
+        aggregate: "posting" as const,
+        id: posting.id,
+        userId: command.userId,
+        expectedVersion: posting.expectedVersion,
+        expectedReversed: false as const,
+        nextVersion: posting.expectedVersion + 1,
+        reversed: true as const,
+      })),
     ],
     audit: audit("transaction.reversed", header),
-    outbox: outbox("transaction.reversed", header, command.idempotencyKey),
+    outbox: outbox("transaction.reversed", header),
     source: reversalSourceSnapshot(command.source),
   });
 }

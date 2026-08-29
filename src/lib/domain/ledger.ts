@@ -26,6 +26,26 @@ export interface TransactionKpiDeltas {
 export interface PostingSettlement {
   readonly cleared: readonly LedgerPosting[];
   readonly pending: readonly LedgerPosting[];
+  readonly compareAndSet: readonly SettlementPostingCompareAndSet[];
+  readonly residualCreates: readonly ResidualPostingCreate[];
+}
+
+export interface SettlementPostingCompareAndSet {
+  readonly aggregate: "posting";
+  readonly id: string;
+  readonly expectedVersion: number;
+  readonly nextVersion: number;
+  readonly nextAmount: string;
+  readonly nextStatus: "CLEARED";
+}
+
+export interface ResidualPostingCreate {
+  readonly sourcePostingId: string;
+  readonly posting: LedgerPosting;
+}
+
+export interface SettlementIdFactory {
+  readonly residualPostingId: (sourcePostingId: string) => string;
 }
 
 const zero = (): MoneyValue => MoneyValue.parse("0.00");
@@ -37,6 +57,8 @@ function isPositive(amount: MoneyValue): boolean {
 function isNegative(amount: MoneyValue): boolean {
   return amount.raw.startsWith("-") && amount.raw !== "-0.00";
 }
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 function sum(postings: readonly LedgerPosting[], direction: LedgerDirection): MoneyValue {
   return postings
@@ -106,27 +128,67 @@ function smaller(left: MoneyValue, right: MoneyValue): MoneyValue {
   return isNegative(left.subtract(right)) ? left : right;
 }
 
-function settleDirection(postings: readonly LedgerPosting[], amount: MoneyValue): PostingSettlement {
+function settleDirection(
+  postings: readonly LedgerPosting[],
+  amount: MoneyValue,
+  idFactory: SettlementIdFactory,
+  allocatedIds: Set<string>,
+): PostingSettlement {
   let remaining = amount;
   const cleared: LedgerPosting[] = [];
   const pending: LedgerPosting[] = [];
+  const compareAndSet: SettlementPostingCompareAndSet[] = [];
+  const residualCreates: ResidualPostingCreate[] = [];
 
   for (const posting of postings) {
+    if (!isPositive(remaining)) {
+      pending.push(posting);
+      continue;
+    }
     const clearedAmount = smaller(posting.amount, remaining);
     const residualAmount = posting.amount.subtract(clearedAmount);
     if (isPositive(clearedAmount)) {
-      cleared.push({ ...posting, amount: clearedAmount, status: "CLEARED" });
+      const settledPosting = { ...posting, amount: clearedAmount, status: "CLEARED" as const, version: posting.version + 1 };
+      cleared.push(settledPosting);
+      compareAndSet.push({
+        aggregate: "posting",
+        id: posting.id,
+        expectedVersion: posting.version,
+        nextVersion: settledPosting.version,
+        nextAmount: settledPosting.amount.raw,
+        nextStatus: "CLEARED",
+      });
     }
     if (isPositive(residualAmount)) {
-      pending.push({ ...posting, amount: residualAmount, status: "PENDING" });
+      const residualId = idFactory.residualPostingId(posting.id);
+      if (!UUID.test(residualId)) {
+        throw new TypeError("Residual posting ids must be UUIDs");
+      }
+      if (allocatedIds.has(residualId)) {
+        throw new RangeError("Residual posting ids must be unique");
+      }
+      allocatedIds.add(residualId);
+      const residualPosting = {
+        ...posting,
+        id: residualId,
+        amount: residualAmount,
+        status: "PENDING" as const,
+        version: 0,
+      };
+      pending.push(residualPosting);
+      residualCreates.push({ sourcePostingId: posting.id, posting: residualPosting });
     }
     remaining = remaining.subtract(clearedAmount);
   }
 
-  return { cleared, pending };
+  return { cleared, pending, compareAndSet, residualCreates };
 }
 
-export function settlePostingSet(postings: readonly LedgerPosting[], amount: MoneyValue): PostingSettlement {
+export function settlePostingSet(
+  postings: readonly LedgerPosting[],
+  amount: MoneyValue,
+  idFactory: SettlementIdFactory,
+): PostingSettlement {
   const total = postingSetAmount(postings);
   if (!isPositive(amount)) {
     throw new RangeError("Settlement amount must be positive");
@@ -138,8 +200,9 @@ export function settlePostingSet(postings: readonly LedgerPosting[], amount: Mon
     throw new RangeError("Only pending postings can be settled");
   }
 
-  const debitSettlement = settleDirection(postings.filter((posting) => posting.direction === "DEBIT"), amount);
-  const creditSettlement = settleDirection(postings.filter((posting) => posting.direction === "CREDIT"), amount);
+  const allocatedIds = new Set(postings.map((posting) => posting.id));
+  const debitSettlement = settleDirection(postings.filter((posting) => posting.direction === "DEBIT"), amount, idFactory, allocatedIds);
+  const creditSettlement = settleDirection(postings.filter((posting) => posting.direction === "CREDIT"), amount, idFactory, allocatedIds);
   const cleared = [...debitSettlement.cleared, ...creditSettlement.cleared];
   const pending = [...debitSettlement.pending, ...creditSettlement.pending];
   if (cleared.length > 0) {
@@ -148,7 +211,12 @@ export function settlePostingSet(postings: readonly LedgerPosting[], amount: Mon
   if (pending.length > 0) {
     validatePostingSet(pending);
   }
-  return { cleared, pending };
+  return {
+    cleared,
+    pending,
+    compareAndSet: [...debitSettlement.compareAndSet, ...creditSettlement.compareAndSet],
+    residualCreates: [...debitSettlement.residualCreates, ...creditSettlement.residualCreates],
+  };
 }
 
 export function createReversalPostings(
