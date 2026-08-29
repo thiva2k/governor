@@ -57,4 +57,3 @@ Do not put tests under `src/`; the plan's `src/lib/app/import/import-lifecycle.t
 7. Use separate RED, GREEN, and report commits; stage only Task 11 files.
 8. Author and committer must be exactly `thiva2k <178917250+thiva2k@users.noreply.github.com>`.
 9. Do not push and do not merge.
-

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 
 import { createTransactionWriteCommand } from "../transactions/transaction-service";
+import { PrismaClient } from "../../../generated/prisma/client";
 import { parseImportCsv, type ParsedImportRow } from "./import-parser";
 import type { ImportMapping } from "./import-mapper";
 
@@ -62,6 +63,53 @@ const commitInput = z.strictObject({
   occurredAt: z.iso.datetime({ offset: true }),
   accounts: z.strictObject({ target: trustedAccount, counter: trustedAccount }),
 });
+
+const importRowClaimInput = z.strictObject({
+  id: uuid,
+  importBatchId: uuid,
+  accountId: uuid,
+  provider: z.literal("MANUAL"),
+  dedupeKey: z.string().min(1).max(512),
+  fingerprint: z.string().min(1).max(128),
+  amount: z.string().regex(/^(?:0|[1-9]\d*)\.\d{2}$/).refine((value) => value !== "0.00"),
+  effectiveDate: z.iso.date(),
+  raw: z.record(z.string(), z.string()),
+});
+
+/**
+ * Atomically claims a provider/account dedupe namespace. PostgreSQL's
+ * `ON CONFLICT DO NOTHING` lets the same transaction persist a reviewable
+ * conflict row after a uniqueness contention instead of losing the source row.
+ */
+export async function persistImportRowWithDedupeClaim(prisma: PrismaClient, input: unknown): Promise<{ readonly id: string; readonly state: "PARSED" | "CONFLICT" }> {
+  const row = importRowClaimInput.parse(input);
+  return prisma.$transaction(async (transaction) => {
+    const claimed = await transaction.$queryRaw<Array<{ id: string }>>`
+      INSERT INTO "ImportRow" ("id", "importBatchId", "accountId", "provider", "state", "version", "dedupeKey", "dedupeClaimKey", "fingerprint", "amount", "effectiveDate", "raw", "createdAt")
+      VALUES (${row.id}::uuid, ${row.importBatchId}::uuid, ${row.accountId}::uuid, ${row.provider}::"SyncProvider", 'PARSED'::"ImportRowState", 0, ${row.dedupeKey}, ${row.dedupeKey}, ${row.fingerprint}, ${row.amount}::numeric, ${row.effectiveDate}::date, ${JSON.stringify(row.raw)}::jsonb, NOW())
+      ON CONFLICT DO NOTHING
+      RETURNING "id"
+    `;
+    if (claimed.length === 1) return Object.freeze({ id: row.id, state: "PARSED" as const });
+
+    const conflict = await transaction.importRow.create({
+      data: {
+        id: row.id,
+        importBatchId: row.importBatchId,
+        accountId: row.accountId,
+        provider: row.provider,
+        state: "CONFLICT",
+        dedupeKey: row.dedupeKey,
+        dedupeClaimKey: null,
+        fingerprint: row.fingerprint,
+        amount: row.amount,
+        effectiveDate: new Date(`${row.effectiveDate}T00:00:00.000Z`),
+        raw: row.raw,
+      },
+    });
+    return Object.freeze({ id: conflict.id, state: "CONFLICT" as const });
+  });
+}
 
 export function createImportCommitCommand(input: unknown) {
   const command = commitInput.parse(input);
