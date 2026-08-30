@@ -47,9 +47,11 @@ describe("Auth.js App Router route", () => {
     vi.resetModules();
 
     let providers: Array<Record<string, unknown>> | undefined;
+    let pages: Record<string, string> | undefined;
     vi.doMock("next-auth", () => ({
-      default: (config: { providers?: Array<Record<string, unknown>> }) => {
+      default: (config: { pages?: Record<string, string>; providers?: Array<Record<string, unknown>> }) => {
         providers = config.providers;
+        pages = config.pages;
         return { handlers: { GET: vi.fn(), POST: vi.fn() }, auth: vi.fn() };
       },
     }));
@@ -61,6 +63,7 @@ describe("Auth.js App Router route", () => {
 
     const githubProvider = providers?.find((provider) => provider.id === "github");
     expect(githubProvider?.issuer).toBe("https://github.com/login/oauth");
+    expect(pages).toEqual({ signIn: "/signin" });
   });
 
   it("exports the canonical Auth.js GET and POST handlers", async () => {

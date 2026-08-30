@@ -999,6 +999,97 @@ textarea {
   cursor: pointer;
 }
 
+.signin-screen {
+  align-items: center;
+  background: var(--background);
+  display: flex;
+  justify-content: center;
+  min-height: 100dvh;
+  padding: max(1.5rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right)) max(1.5rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
+}
+
+.signin-panel {
+  animation: screen-reveal 420ms var(--ease-out) both;
+  border-block: 1px solid var(--border-strong);
+  display: grid;
+  gap: 1rem;
+  max-width: 28rem;
+  padding-block: 1.5rem;
+  width: 100%;
+}
+
+.signin-mark {
+  align-items: center;
+  border: 1px solid var(--border-strong);
+  display: grid;
+  grid-template-columns: 3rem 1fr;
+  height: 3rem;
+  width: 5.5rem;
+}
+
+.signin-mark span {
+  align-items: center;
+  align-self: stretch;
+  border-inline-end: 1px solid var(--border-strong);
+  display: flex;
+  font-family: var(--font-mono);
+  font-size: 1.5rem;
+  font-weight: 700;
+  justify-content: center;
+  grid-row: 1 / 3;
+}
+
+.signin-mark i {
+  border-top: 1px solid var(--border-strong);
+  display: block;
+  width: 100%;
+}
+
+.signin-panel h1 {
+  font-size: clamp(2.5rem, 12vw, 4.75rem);
+  font-weight: 650;
+  letter-spacing: -0.065em;
+  line-height: 0.9;
+  margin: 0.5rem 0;
+  max-width: 9ch;
+}
+
+.signin-intro,
+.signin-owner-note {
+  color: var(--muted-foreground);
+  margin: 0;
+}
+
+.signin-form {
+  display: grid;
+  gap: 0.75rem;
+  margin-top: 1rem;
+}
+
+.signin-form button {
+  gap: 0.625rem;
+  width: 100%;
+}
+
+.signin-form svg {
+  height: 1.125rem;
+  width: 1.125rem;
+}
+
+.signin-error {
+  border-block: 2px double var(--border-strong);
+  color: var(--foreground);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  margin: 0;
+  padding-block: 0.75rem;
+}
+
+.signin-owner-note {
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+}
+
 @keyframes screen-reveal {
   from { opacity: 0; transform: translateY(0.5rem); }
   to { opacity: 1; transform: translateY(0); }

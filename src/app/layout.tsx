@@ -1,6 +1,4 @@
 import type { Metadata, Viewport } from "next";
-import BottomNav from "../components/navigation/bottom-nav";
-import InstallBanner from "../components/pwa/install-banner";
 import ServiceWorkerRegistrar from "../components/pwa/service-worker-registrar";
 import "./globals.css";
 
@@ -33,15 +31,9 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      <body className="app-shell">
+      <body>
         <ServiceWorkerRegistrar />
-        <div className="app-shell-content">
-          <main className="screen-reveal mx-auto flex min-h-full w-full max-w-6xl flex-col px-4 py-6 sm:px-6 lg:px-8">
-            {children}
-          </main>
-          <InstallBanner />
-          <BottomNav />
-        </div>
+        {children}
       </body>
     </html>
   );

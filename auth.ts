@@ -15,6 +15,7 @@ const allowedGithubProviderAccountId = configuredGithubProviderAccountId({
 
 export const { handlers, auth } = NextAuth({
   adapter: createPrismaAuthAdapter(getPrisma),
+  pages: { signIn: "/signin" },
   session: { strategy: "database" },
   providers: [
     GitHub({

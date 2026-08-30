@@ -9,6 +9,7 @@ describe("auth proxy boundary", () => {
     "/api/auth/callback/github",
     "/api/auth/signin",
     "/api/auth",
+    "/signin",
     "/_next/static/chunks/app.js",
     "/_next/image?url=%2Ficon.png",
     "/icons/icon-192.png",
@@ -31,7 +32,7 @@ describe("auth proxy boundary", () => {
       const request = new NextRequest(`https://governor.example${pathname}`);
       const response = protectedProxy({ auth: null, nextUrl: request.nextUrl } as never);
 
-      expect(response?.headers.get("location")).toContain("/api/auth/signin?callbackUrl=");
+    expect(response?.headers.get("location")).toContain("/signin?callbackUrl=");
     },
   );
 
@@ -41,7 +42,7 @@ describe("auth proxy boundary", () => {
 
     expect(response?.status).toBe(307);
     expect(response?.headers.get("location")).toBe(
-      "https://governor.example/api/auth/signin?callbackUrl=https%3A%2F%2Fgovernor.example%2Ftransactions%3Fmonth%3D2026-08",
+      "https://governor.example/signin?callbackUrl=https%3A%2F%2Fgovernor.example%2Ftransactions%3Fmonth%3D2026-08",
     );
   });
 
@@ -62,6 +63,7 @@ describe("auth proxy boundary", () => {
   it.each([
     ["/api/auth", false],
     ["/api/auth/callback/github", false],
+    ["/signin", false],
     ["/api/authentication", true],
     ["/api/authz/roles", true],
     ["/", true],

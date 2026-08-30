@@ -6,6 +6,7 @@ export function isPublicPath(pathname: string): boolean {
   return (
     pathname === "/api/auth" ||
     pathname.startsWith("/api/auth/") ||
+    pathname === "/signin" ||
     pathname.startsWith("/_next/") ||
     publicAsset.test(pathname)
   );
@@ -21,7 +22,7 @@ export function protectedProxy(request: ProxyRequest) {
     return undefined;
   }
 
-  const signInUrl = new URL("/api/auth/signin", request.nextUrl.origin);
+  const signInUrl = new URL("/signin", request.nextUrl.origin);
   signInUrl.searchParams.set("callbackUrl", request.nextUrl.href);
 
   return NextResponse.redirect(signInUrl);
