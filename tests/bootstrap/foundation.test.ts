@@ -75,9 +75,11 @@ describe("Task 01 foundation scaffold", () => {
     expect(ciWorkflow).toContain("main");
     expect(ciWorkflow).toContain('"feat/**"');
     expect(ciWorkflow).toContain("pnpm exec prisma generate");
+    expect(ciWorkflow).toContain("pnpm exec prisma migrate deploy");
     expect(ciWorkflow).toContain("AUTH_TEST_DATABASE_URL:");
     expect(ciWorkflow).not.toContain("playwright install");
     expect(ciWorkflow).not.toContain("pnpm test:e2e");
+    expect(ciWorkflow.indexOf("pnpm exec prisma migrate deploy")).toBeLessThan(ciWorkflow.indexOf("pnpm test:integration"));
   });
 
   it("documents only foundation environment configuration with placeholders", () => {
