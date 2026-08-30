@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 type BeforeInstallPromptEvent = Event & {
   prompt: () => Promise<void>;
@@ -24,6 +24,8 @@ export default function InstallBanner() {
   const [isAppleBrowser, setIsAppleBrowser] = useState(false);
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [visible, setVisible] = useState(false);
+  const [closing, setClosing] = useState(false);
+  const dismissalTimer = useRef<number | null>(null);
 
   useEffect(() => {
     if (isStandaloneMode()) {
@@ -48,13 +50,21 @@ export default function InstallBanner() {
     window.addEventListener("beforeinstallprompt", onBeforeInstallPrompt);
     return () => {
       window.clearTimeout(displayTimer);
+      if (dismissalTimer.current !== null) {
+        window.clearTimeout(dismissalTimer.current);
+      }
       window.removeEventListener("beforeinstallprompt", onBeforeInstallPrompt);
     };
   }, []);
 
   const dismiss = () => {
     window.localStorage.setItem(DISMISSAL_KEY, "true");
-    setVisible(false);
+    setClosing(true);
+    dismissalTimer.current = window.setTimeout(() => {
+      setVisible(false);
+      setClosing(false);
+      dismissalTimer.current = null;
+    }, 320);
   };
 
   const install = async () => {
@@ -71,7 +81,7 @@ export default function InstallBanner() {
   }
 
   return (
-    <aside aria-label="Install Governor" className="install-banner" role="status">
+    <aside aria-label="Install Governor" className={`install-banner${closing ? " is-closing" : ""}`} role="status">
       <p>
         {isAppleBrowser ? (
           <>Install Governor from Safari: <strong>Share → Add to Home Screen</strong>.</>
