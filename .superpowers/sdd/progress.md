@@ -140,3 +140,9 @@ Plan: `docs/superpowers/plans/2026-08-28-governor-mvp.md`
 - Corrected product truth: the LKR 80,000 salary and sample expenses resolve to the seeded LKR 25,345.88 spending balance; Exit Fund targets LKR 100,000 while the distinct LKR 20,000 monthly savings target remains editable; manual, recurring, import, budget, check-in, and review flows share one posting convention.
 - Corrected presentation: exact Exit Fund and category progress, factual overspending choices, protected-value omission, Need/Want/Not sure records, policy-aware cooldown actions, merchant retention, check-in snapshot, real dark theme, and WCAG-AA primary controls.
 - No browser or Playwright package was downloaded. GitHub push and Vercel deployment/iPhone validation are next.
+
+## 2026-08-30 Mobile text-collision fix accepted
+
+- Commits `c150816` and `b12629f` separate dense-row financial text from full-width impulse, recurring-occurrence, and edit controls at narrow phone widths.
+- Independent Terra review: spec PASS, quality PASS, no findings after the recurring nested-form path and actual-markup regression coverage were corrected.
+- Controller gates passed: 237 unit tests, 21 component tests, typecheck, lint, and diff check. No browser or Playwright package was downloaded.
