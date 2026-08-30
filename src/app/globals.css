@@ -270,6 +270,7 @@ fieldset:disabled {
 .recurring-list li > div,
 .account-list li > div,
 .compact-list span,
+.compact-list strong,
 .action-list span,
 .action-list small {
   min-width: 0;
@@ -375,6 +376,14 @@ button:not(.install-action):not(.install-dismiss) {
 .recurring-list > li:has(> form) > form {
   display: grid;
   gap: 0.75rem;
+  grid-column: 1 / -1;
+  min-width: 0;
+  width: 100%;
+}
+
+.recurring-list > li > .recurring-occurrence {
+  display: grid;
+  gap: 0.5rem;
   grid-column: 1 / -1;
   min-width: 0;
   width: 100%;

@@ -2,6 +2,7 @@ import fs from "node:fs";
 import { describe, expect, it } from "vitest";
 
 const styles = fs.readFileSync("src/app/globals.css", "utf8");
+const recurringPage = fs.readFileSync("src/app/(app)/recurring/page.tsx", "utf8");
 
 function rule(selector: string): string {
   const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -20,6 +21,7 @@ describe("mobile layout safeguards", () => {
       expect(styles).toContain(`${selector},`);
     }
     expect(styles).toMatch(/\.budget-row\s*>\s*p,[\s\S]*min-width:\s*0[\s\S]*overflow-wrap:\s*anywhere/);
+    expect(styles).toMatch(/\.compact-list\s+span,\s*\.compact-list\s+strong,[\s\S]*min-width:\s*0[\s\S]*overflow-wrap:\s*anywhere/);
     expect(styles).toMatch(/\.bottom-nav-item,\s*\.bottom-nav-add\s*\{[\s\S]*white-space:\s*nowrap/);
     expect(styles).toMatch(/\.bottom-nav-item,\s*\.bottom-nav-add\s*\{[\s\S]*text-overflow:\s*ellipsis/);
   });
@@ -42,5 +44,14 @@ describe("mobile layout safeguards", () => {
   it("gives form-bearing dense rows their own full-width row", () => {
     expect(styles).toMatch(/\.compact-list\s*>\s*li:has\(>\s*form\),\s*\.transaction-list\s*>\s*li:has\(>\s*form\),\s*\.recurring-list\s*>\s*li:has\(>\s*form\)\s*\{[\s\S]*display:\s*grid[\s\S]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+auto/);
     expect(styles).toMatch(/\.compact-list\s*>\s*li:has\(>\s*form\)\s*>\s*form,\s*\.transaction-list\s*>\s*li:has\(>\s*form\)\s*>\s*form,\s*\.recurring-list\s*>\s*li:has\(>\s*form\)\s*>\s*form\s*\{[\s\S]*grid-column:\s*1\s*\/\s*-1[\s\S]*width:\s*100%/);
+  });
+
+  it("keeps recurring occurrence details and controls in direct full-width item rows", () => {
+    const itemMarkup = recurringPage.match(/<li key=\{item\.id\}>([\s\S]*?)<\/li>/)?.[1] ?? "";
+    const summaryMarkup = itemMarkup.match(/<div>([\s\S]*?)<\/div>/)?.[1] ?? "";
+
+    expect(summaryMarkup).not.toContain("item.occurrences.map");
+    expect(itemMarkup).toMatch(/\{item\.occurrences\.map\(\(occurrence\) => <section className="recurring-occurrence" key=\{occurrence\.id\}>[\s\S]*?<small>\{formatColomboDate\(occurrence\.dueDate\)\} · \{occurrence\.state\}<\/small>[\s\S]*?<RecurringOccurrenceForm[\s\S]*?\/>[\s\S]*?<\/section>\)\}/);
+    expect(styles).toMatch(/\.recurring-list\s*>\s*li\s*>\s*\.recurring-occurrence\s*\{[\s\S]*grid-column:\s*1\s*\/\s*-1/);
   });
 });
