@@ -362,7 +362,26 @@ button:not(.install-action):not(.install-dismiss) {
   padding-bottom: 0;
 }
 
+.compact-list > li:has(> form),
+.transaction-list > li:has(> form),
+.recurring-list > li:has(> form) {
+  align-items: start;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.compact-list > li:has(> form) > form,
+.transaction-list > li:has(> form) > form,
+.recurring-list > li:has(> form) > form {
+  display: grid;
+  gap: 0.75rem;
+  grid-column: 1 / -1;
+  min-width: 0;
+  width: 100%;
+}
+
 .compact-list span,
+.compact-list strong,
 .transaction-list span,
 .recurring-list small,
 .account-list small {

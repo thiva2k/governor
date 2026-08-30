@@ -38,4 +38,9 @@ describe("mobile layout safeguards", () => {
     expect(styles).toMatch(/input\[type="radio"\],\s*input\[type="checkbox"\]\s*\{[\s\S]*min-height:\s*1\.25rem/);
     expect(styles).toMatch(/input\[type="radio"\],\s*input\[type="checkbox"\]\s*\{[\s\S]*padding:\s*0/);
   });
+
+  it("gives form-bearing dense rows their own full-width row", () => {
+    expect(styles).toMatch(/\.compact-list\s*>\s*li:has\(>\s*form\),\s*\.transaction-list\s*>\s*li:has\(>\s*form\),\s*\.recurring-list\s*>\s*li:has\(>\s*form\)\s*\{[\s\S]*display:\s*grid[\s\S]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+auto/);
+    expect(styles).toMatch(/\.compact-list\s*>\s*li:has\(>\s*form\)\s*>\s*form,\s*\.transaction-list\s*>\s*li:has\(>\s*form\)\s*>\s*form,\s*\.recurring-list\s*>\s*li:has\(>\s*form\)\s*>\s*form\s*\{[\s\S]*grid-column:\s*1\s*\/\s*-1[\s\S]*width:\s*100%/);
+  });
 });
