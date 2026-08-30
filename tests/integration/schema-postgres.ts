@@ -27,7 +27,7 @@ try {
     SELECT SUM(CASE WHEN posting."direction" = 'DEBIT' THEN posting."amount" ELSE -posting."amount" END)::text AS balance
     FROM "TransactionPosting" posting
     JOIN "Transaction" transaction ON transaction."id" = posting."transactionId"
-    JOIN "FinancialAccount" account ON account."id" = posting."accountId"
+    JOIN "Account" account ON account."id" = posting."accountId"
     WHERE posting."userId" = ${userId} AND account."isSpendingAccount" = true
       AND posting."status" = 'CLEARED' AND posting."reversed" = false
       AND transaction."state" = 'POSTED'
