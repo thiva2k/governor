@@ -15,19 +15,20 @@ export interface DashboardViewModel {
 
 export function DashboardView({ model }: { readonly model: DashboardViewModel }) {
   return (
-    <div className="screen-stack">
+    <div className="dashboard-stack screen-stack">
       <header className="page-heading">
         <p className="eyebrow">Governor</p>
         <h1>Today&apos;s position</h1>
+        <p>{formatLkr(model.todaySpent)} spent today</p>
       </header>
-      <section aria-labelledby="safe-to-spend-title" className="safe-hero">
+      <section aria-label="Safe to spend" className="dashboard-instrument">
         <p className="eyebrow">Until next salary</p>
         <h2 id="safe-to-spend-title">Safe to spend</h2>
-        <data className="money-display" value={model.safeToSpend}>{formatLkr(model.safeToSpend)}</data>
+        <data className="instrument-value money-display" value={model.safeToSpend}>{formatLkr(model.safeToSpend)}</data>
         <p>Derived availability until next salary</p>
       </section>
-      {model.intervention === null ? null : <p className="fact-notice" role="status">{model.intervention}</p>}
-      <section aria-labelledby="exit-fund-title" className="section-panel">
+      {model.intervention === null ? null : <p className="intervention-strip" role="status">{model.intervention}</p>}
+      <section aria-labelledby="exit-fund-title" className="ledger-section">
         <div className="section-heading">
           <div>
             <p className="eyebrow">Protected savings</p>
@@ -44,15 +45,15 @@ export function DashboardView({ model }: { readonly model: DashboardViewModel })
           </div>
         )}
       </section>
-      <section aria-labelledby="budget-overview-title" className="section-panel">
+      <section aria-labelledby="budget-overview-title" className="ledger-section">
         <div className="section-heading"><h2 id="budget-overview-title">Priority budgets</h2><Link href="/budgets">All budgets</Link></div>
         {model.budgets.length === 0 ? <p>No active budgets are available yet.</p> : <ul className="compact-list budget-card-list">{model.budgets.map((budget) => <BudgetCard budget={budget} amountSeparator="/" headingLevel="h3" key={budget.id} />)}</ul>}
       </section>
-      <div className="fact-grid" aria-label="Financial facts">
-        <section><p className="eyebrow">Money avoided</p><strong>{formatLkr(model.moneyAvoided)}</strong><Link href="/impulse">Impulse decisions</Link></section>
+      <div className="retained-facts" aria-label="Financial facts">
+        <section><p className="eyebrow">MONEY YOU DIDN’T SPEND</p><strong>{formatLkr(model.moneyAvoided)}</strong><Link href="/impulse">Impulse decisions</Link></section>
         <section><p className="eyebrow">Upcoming 7 / 30 days</p><strong>{formatLkr(model.upcoming.next7Days)} / {formatLkr(model.upcoming.next30Days)}</strong><Link href="/recurring">Obligations</Link></section>
       </div>
-      <Link className="primary-action" href="/impulse">Pause an impulse purchase</Link>
+      <Link className="impulse-action primary-action" href="/impulse">Pause an impulse purchase</Link>
     </div>
   );
 }

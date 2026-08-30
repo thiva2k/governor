@@ -97,6 +97,16 @@ fieldset:disabled {
   width: 100%;
 }
 
+.screen-stack > * {
+  animation: section-reveal 400ms var(--ease-out) both;
+}
+
+.screen-stack > :nth-child(2) { animation-delay: 40ms; }
+.screen-stack > :nth-child(3) { animation-delay: 70ms; }
+.screen-stack > :nth-child(4) { animation-delay: 100ms; }
+.screen-stack > :nth-child(5) { animation-delay: 130ms; }
+.screen-stack > :nth-child(n + 6) { animation-delay: 160ms; }
+
 .page-heading {
   border-bottom: 1px solid var(--border);
   display: grid;
@@ -729,6 +739,31 @@ textarea {
   transition: padding-inline var(--motion-fast) var(--ease-out);
 }
 
+.action-list li a.ledger-action {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.ledger-action > span:first-child,
+.ledger-action > small {
+  grid-column: 1;
+}
+
+.ledger-action > .direction-mark {
+  align-self: center;
+  color: var(--foreground);
+  font-family: var(--font-mono);
+  font-size: 1rem;
+  grid-column: 2;
+  grid-row: 1 / 3;
+  transition: transform var(--motion-fast) var(--ease-out);
+}
+
+.ledger-action:hover > .direction-mark,
+.ledger-action:focus-visible > .direction-mark {
+  transform: translate(2px, -2px);
+}
+
 .action-list li a:hover,
 .action-list li a:focus-visible {
   padding-inline: 0.5rem;
@@ -965,6 +1000,11 @@ textarea {
 }
 
 @keyframes screen-reveal {
+  from { opacity: 0; transform: translateY(0.5rem); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes section-reveal {
   from { opacity: 0; transform: translateY(0.5rem); }
   to { opacity: 1; transform: translateY(0); }
 }

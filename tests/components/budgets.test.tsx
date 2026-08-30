@@ -15,7 +15,8 @@ describe("BudgetList", () => {
     );
 
     expect(screen.getByRole("heading", { name: "Food Delivery" })).not.toBeNull();
-    expect(screen.getByText("Priority category")).not.toBeNull();
+    expect(screen.getByText("PRIORITY")).not.toBeNull();
+    expect(screen.getByRole("listitem", { name: "Food Delivery budget" }).className).toContain("ledger-rule-strong");
     expect(screen.getByText("Budget exceeded by LKR 1,240.00.")).not.toBeNull();
     expect(screen.getByText("LKR 11,240.00 of LKR 10,000.00")).not.toBeNull();
     expect(screen.getByText("112.40% consumed")).not.toBeNull();

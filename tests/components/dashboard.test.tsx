@@ -20,6 +20,7 @@ describe("DashboardView", () => {
     );
 
     expect(screen.getByRole("heading", { name: "Safe to spend" })).not.toBeNull();
+    expect(screen.getByRole("region", { name: "Safe to spend" }).className).toContain("dashboard-instrument");
     expect(screen.getByText("Derived availability until next salary")).not.toBeNull();
     expect(screen.getByText("LKR -1,250.00")).not.toBeNull();
     expect(screen.queryByText("20,000.00")).toBeNull();
@@ -69,6 +70,8 @@ describe("DashboardView", () => {
       expect(screen.getByRole("link", { name: option })).not.toBeNull();
     }
     expect(screen.getByText("Safe to spend")).not.toBeNull();
-    expect(screen.getByText("Money avoided")).not.toBeNull();
+    expect(screen.getByText("MONEY YOU DIDN’T SPEND")).not.toBeNull();
+    expect(screen.getByText("PRIORITY")).not.toBeNull();
+    expect(screen.getByRole("link", { name: "Pause an impulse purchase" }).className).toContain("impulse-action");
   });
 });

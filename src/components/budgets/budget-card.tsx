@@ -33,10 +33,10 @@ export function BudgetCard({ budget, amountSeparator = "of", headingLevel = "h2"
   const Heading = headingLevel;
   const exceeded = overage !== "0.00";
   return (
-    <li className={budget.priority ? "budget-row priority-row" : "budget-row"}>
+    <li aria-label={`${budget.name} budget`} className={budget.priority || exceeded ? "budget-row ledger-rule-strong priority-row" : "budget-row"}>
       <div className="budget-card-heading">
         <Heading>{budget.name}</Heading>
-        {budget.priority ? <p className="priority-label">Priority category</p> : null}
+        {budget.priority ? <p className="priority-label">PRIORITY</p> : null}
       </div>
       <p className="budget-amount">{formatLkr(budget.spentAmount)} {amountSeparator} {formatLkr(budget.limitAmount)}</p>
       <p className={exceeded ? "attention-copy" : "quiet-copy"}>
