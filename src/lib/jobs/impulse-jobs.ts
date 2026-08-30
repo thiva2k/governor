@@ -93,14 +93,24 @@ export function parseImpulseJobCallbackInput(input: unknown): ImpulseJobCallback
 export function createImpulseJobService(prisma: JobPrisma = getPrisma() as unknown as JobPrisma, clock: Clock = { now: () => new Date() }) {
   const process = async (rawInput: unknown): Promise<ImpulseJobResult> => {
     const input = parseImpulseJobCallbackInput(rawInput);
-    return prisma.$transaction((tx) => processInTransaction(tx, input.outboxEventId, clock.now()));
+    try {
+      return await prisma.$transaction((tx) => processInTransaction(tx, input.outboxEventId, clock.now()));
+    } catch (error) {
+      // A duplicate may lose the claim CAS while another transaction commits the
+      // same job. The failed transaction has rolled back; re-read only the
+      // terminal/claimed marker outside it before deciding whether to suppress
+      // the duplicate or propagate a genuine stale/CAS failure.
+      const winner = await prisma.outboxEvent.findUnique({ where: { id: input.outboxEventId }, select: { id: true, state: true, version: true } });
+      if (winner !== null && winner.state !== "PENDING" && winner.version > 0) return result("IDEMPOTENT", winner.id, "claim_won_elsewhere");
+      throw error;
+    }
   };
 
   const reconcile = async (options: { readonly limit?: number } = {}): Promise<ImpulseReconcileResult> => {
     const now = clock.now();
     const limit = boundedLimit(options.limit);
     const rows = await prisma.outboxEvent.findMany({
-      where: { state: "PENDING", type: { in: [...IMPULSE_JOB_TYPES] }, dueAt: { lte: now } },
+      where: { state: "PENDING", type: { in: [...IMPULSE_JOB_TYPES] }, aggregateType: "ImpulsePurchase", dueAt: { lte: now } },
       orderBy: [{ dueAt: "asc" }, { createdAt: "asc" }, { id: "asc" }],
       take: limit,
       select: { id: true },

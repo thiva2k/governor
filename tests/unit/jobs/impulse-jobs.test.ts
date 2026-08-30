@@ -133,6 +133,45 @@ describe("durable impulse job boundary", () => {
     expect(calls[0]).toContain('"take":50');
     expect(calls[0]).toContain('"createdAt":"asc"');
   });
+
+  it("selects only supported aggregates and orders every tie-breaker before applying the limit", async () => {
+    const second = "66666666-6666-4666-8666-666666666666";
+    const third = "77777777-7777-4777-8777-777777777777";
+    const db = new ImpulseFake({
+      impulse: { id: ids.impulse, userId: ids.owner, categoryId: ids.category, state: "PENDING", amount: "100.00", version: 0, extensionCount: 0, dueAt: at("2026-08-30T11:00:00.000Z"), decisionExpiresAt: null },
+      jobs: [
+        { id: third, userId: ids.owner, type: "impulse.cooldown_due", aggregateType: "ImpulsePurchase", aggregateId: third, state: "PENDING", expectedState: "PENDING", version: 0, dueAt: at("2026-08-30T09:00:00.000Z"), createdAt: at("2026-08-30T09:02:00.000Z"), idempotencyKey: "reconcile-c", payload: { expectedVersion: 0 } },
+        { id: ids.outbox, userId: ids.owner, type: "impulse.cooldown_due", aggregateType: "NotImpulse", aggregateId: ids.impulse, state: "PENDING", expectedState: "PENDING", version: 0, dueAt: at("2026-08-30T08:00:00.000Z"), createdAt: at("2026-08-30T08:00:00.000Z"), idempotencyKey: "reconcile-unsupported", payload: { expectedVersion: 0 } },
+        { id: second, userId: ids.owner, type: "impulse.decision_timeout", aggregateType: "ImpulsePurchase", aggregateId: second, state: "PENDING", expectedState: "DECISION", version: 0, dueAt: at("2026-08-30T09:00:00.000Z"), createdAt: at("2026-08-30T09:01:00.000Z"), idempotencyKey: "reconcile-b", payload: { expectedVersion: 0 } },
+      ],
+    });
+    const result = await createImpulseJobService(db.client(), { now: () => at("2026-08-30T12:00:00.000Z") }).reconcile({ limit: 2 });
+    expect(result).toMatchObject({ total: 2, stale: 2, processed: 0, failed: 0 });
+    expect(db.jobs.find((job) => job.id === ids.outbox)?.state).toBe("PENDING");
+    expect(db.jobs.find((job) => job.id === second)?.state).toBe("STALE");
+    expect(db.jobs.find((job) => job.id === third)?.state).toBe("STALE");
+  });
+
+  it("never resolves an aggregate through a different owner", async () => {
+    const db = new ImpulseFake({
+      impulse: { id: ids.impulse, userId: ids.owner, categoryId: ids.category, state: "PENDING", amount: "100.00", version: 0, extensionCount: 0, dueAt: at("2026-08-30T11:00:00.000Z"), decisionExpiresAt: null },
+      jobs: [{ id: ids.outbox, userId: "88888888-8888-4888-8888-888888888888", type: "impulse.cooldown_due", aggregateType: "ImpulsePurchase", aggregateId: ids.impulse, state: "PENDING", expectedState: "PENDING", version: 0, dueAt: at("2026-08-30T10:00:00.000Z"), idempotencyKey: "wrong-owner", payload: { expectedVersion: 0 } }],
+    });
+    await expect(createImpulseJobService(db.client(), { now: () => at("2026-08-30T12:00:00.000Z") }).process({ outboxEventId: ids.outbox })).resolves.toMatchObject({ status: "STALE" });
+    expect(db.impulse.state).toBe("PENDING");
+  });
+
+  it("turns a lost concurrent claim into a duplicate no-op after rollback", async () => {
+    const db = new ImpulseFake({
+      impulse: { id: ids.impulse, userId: ids.owner, categoryId: ids.category, state: "PENDING", amount: "100.00", version: 0, extensionCount: 0, dueAt: at("2026-08-30T11:00:00.000Z"), decisionExpiresAt: null },
+      jobs: [{ id: ids.outbox, userId: ids.owner, type: "impulse.cooldown_due", aggregateType: "ImpulsePurchase", aggregateId: ids.impulse, state: "PENDING", expectedState: "PENDING", version: 0, dueAt: at("2026-08-30T10:00:00.000Z"), idempotencyKey: "racing-job", payload: { expectedVersion: 0 } }],
+      claimRace: true,
+    });
+    const service = createImpulseJobService(db.client(), { now: () => at("2026-08-30T12:00:00.000Z") });
+    await expect(service.process({ outboxEventId: ids.outbox })).resolves.toMatchObject({ status: "IDEMPOTENT" });
+    expect(db.jobs[0]).toMatchObject({ state: "DISPATCHED", version: 2 });
+    expect(db.impulse).toMatchObject({ state: "PENDING", version: 0 });
+  });
 });
 
 type FakeJob = {
@@ -156,14 +195,17 @@ class ImpulseFake {
   readonly jobs: FakeJob[];
   readonly impulse: FakeImpulse;
   readonly audit: unknown[] = [];
-  readonly categories = [{ id: ids.category }];
+  readonly categories = [{ id: ids.category, userId: ids.owner, isArchived: false }];
   readonly settings = { version: 1, cooldownRules: [{ minAmount: "0.00", maxAmount: null, waitMinutes: 30, maxExtensions: 0, optional: false }] };
   readonly failImpulseCas: boolean;
+  readonly claimRace: boolean;
+  raceWinner = false;
 
-  constructor(input: { impulse: FakeImpulse; jobs: FakeJob[]; failImpulseCas?: boolean }) {
+  constructor(input: { impulse: FakeImpulse; jobs: FakeJob[]; failImpulseCas?: boolean; claimRace?: boolean }) {
     this.impulse = input.impulse;
     this.jobs = input.jobs;
     this.failImpulseCas = input.failImpulseCas ?? false;
+    this.claimRace = input.claimRace ?? false;
   }
 
   client() {
@@ -177,15 +219,30 @@ class ImpulseFake {
           fake.jobs.splice(0, fake.jobs.length, ...jobs);
           Object.assign(fake.impulse, impulse);
           fake.audit.splice(auditLength);
+          if (fake.raceWinner) {
+            const winner = fake.jobs.find((job) => job.id === ids.outbox);
+            if (winner) Object.assign(winner, { state: "DISPATCHED", version: 2 });
+            fake.raceWinner = false;
+          }
           throw error;
         }
       },
       outboxEvent: {
         findUnique: async ({ where }: any) => fake.jobs.find((job) => job.id === where.id) ?? null,
-        findMany: async (_query: unknown) => fake.jobs.filter((job) => job.state === "PENDING" && job.dueAt !== null),
+        findMany: async ({ where, orderBy, take }: any) => fake.jobs
+          .filter(() => JSON.stringify(orderBy) === JSON.stringify([{ dueAt: "asc" }, { createdAt: "asc" }, { id: "asc" }]))
+          .filter((job) => job.state === where.state && where.type.in.includes(job.type) && job.aggregateType === where.aggregateType && job.dueAt !== null && job.dueAt.getTime() <= where.dueAt.lte.getTime())
+          .sort((left, right) => left.dueAt!.getTime() - right.dueAt!.getTime() || ((left.createdAt?.getTime() ?? 0) - (right.createdAt?.getTime() ?? 0)) || left.id.localeCompare(right.id))
+          .slice(0, take),
         updateMany: async ({ where, data }: any) => {
           const job = fake.jobs.find((candidate) => candidate.id === where.id && candidate.state === where.state && candidate.version === where.version);
           if (!job) return { count: 0 };
+          if (fake.claimRace && where.state === "PENDING") {
+            job.state = "DISPATCHED";
+            job.version += 2;
+            fake.raceWinner = true;
+            return { count: 0 };
+          }
           const nextVersion = job.version + (data.version?.increment ?? 0);
           Object.assign(job, data, { version: nextVersion });
           return { count: 1 };
@@ -193,15 +250,15 @@ class ImpulseFake {
         create: async ({ data }: any) => { fake.jobs.push({ ...data, id: data.id ?? crypto.randomUUID(), state: "PENDING", version: 0, createdAt: new Date() }); return data; },
       },
       impulsePurchase: {
-        findFirst: async () => fake.impulse,
+        findFirst: async ({ where }: any) => fake.impulse.id === where.id && fake.impulse.userId === where.userId ? fake.impulse : null,
         updateMany: async ({ where, data }: any) => {
           if (fake.failImpulseCas || fake.impulse.id !== where.id || fake.impulse.userId !== where.userId || fake.impulse.state !== where.state || fake.impulse.version !== where.version) return { count: 0 };
           Object.assign(fake.impulse, { ...data, ...(typeof data.decisionExpiresAt === "string" ? { decisionExpiresAt: new Date(data.decisionExpiresAt) } : {}), ...(typeof data.dueAt === "string" ? { dueAt: new Date(data.dueAt) } : {}) });
           return { count: 1 };
         },
       },
-      userSettings: { findUnique: async () => fake.settings },
-      category: { findMany: async () => fake.categories },
+      userSettings: { findUnique: async ({ where }: any) => where.userId === ids.owner ? fake.settings : null },
+      category: { findMany: async ({ where }: any) => fake.categories.filter((category) => category.userId === where.userId && category.isArchived === where.isArchived) },
       auditLog: { create: async ({ data }: any) => { fake.audit.push(data); return data; } },
     };
     return client;
