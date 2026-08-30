@@ -52,6 +52,7 @@ describe("Task 01 foundation scaffold", () => {
     const prismaSchema = fs.readFileSync("prisma/schema.prisma", "utf8");
     const prismaConfig = fs.readFileSync("prisma.config.ts", "utf8");
     const globalsCss = fs.readFileSync("src/app/globals.css", "utf8");
+    const nextConfig = fs.readFileSync("next.config.mjs", "utf8");
     const vitestConfig = fs.readFileSync("vitest.config.ts", "utf8");
     const ciWorkflow = fs.readFileSync(".github/workflows/ci.yml", "utf8");
 
@@ -63,6 +64,7 @@ describe("Task 01 foundation scaffold", () => {
     expect(tsconfig.compilerOptions.baseUrl).toBeUndefined();
     expect(tsconfig.compilerOptions.ignoreDeprecations).toBeUndefined();
     expect(globalsCss).toContain('@import "tailwindcss";');
+    expect(nextConfig).toContain("useTypeScriptCli: false");
     expect(vitestConfig).toContain('"tests/bootstrap/**/*.test.ts"');
     expect(vitestConfig).toContain('"tests/unit/**/*.test.ts"');
     expect(prismaSchema).toMatch(/provider\s*=\s*"prisma-client"/);
@@ -79,5 +81,14 @@ describe("Task 01 foundation scaffold", () => {
     const envExample = fs.readFileSync(".env.example", "utf8");
 
     expect(envExample).toContain("DATABASE_URL=postgresql://USER:PASSWORD@HOST:5432/DATABASE");
+  });
+
+  it("uses black PWA chrome in metadata and the install manifest", () => {
+    const layout = fs.readFileSync("src/app/layout.tsx", "utf8");
+    const manifest = JSON.parse(fs.readFileSync("public/manifest.webmanifest", "utf8"));
+
+    expect(layout).toContain('themeColor: "#000000"');
+    expect(manifest.background_color).toBe("#000000");
+    expect(manifest.theme_color).toBe("#000000");
   });
 });

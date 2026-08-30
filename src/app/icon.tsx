@@ -13,17 +13,22 @@ export default function Icon() {
       <div
         style={{
           alignItems: "center",
-          background: "#0A4C5C",
-          color: "#FFF5EA",
+          background: "#000000",
           display: "flex",
-          fontSize: 18,
-          fontWeight: 700,
           height: "100%",
           justifyContent: "center",
+          padding: 4,
           width: "100%",
         }}
       >
-        G
+        <div style={{ alignItems: "center", border: "1px solid #ffffff", color: "#ffffff", display: "flex", fontSize: 16, fontWeight: 700, height: "100%", justifyContent: "space-between", padding: "0 4px", width: "100%" }}>
+          <span>G</span>
+          <span style={{ display: "flex", flexDirection: "column", gap: 3, width: 7 }}>
+            <i style={{ borderTop: "1px solid #ffffff", width: "100%" }} />
+            <i style={{ borderTop: "1px solid #ffffff", width: "100%" }} />
+            <i style={{ borderTop: "1px solid #ffffff", width: "100%" }} />
+          </span>
+        </div>
       </div>
     ),
     size,
