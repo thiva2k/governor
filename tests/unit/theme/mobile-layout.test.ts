@@ -13,6 +13,20 @@ describe("mobile layout safeguards", () => {
   it("keeps iOS text at the intended scale and protects the standalone top safe area", () => {
     expect(styles).toMatch(/-webkit-text-size-adjust:\s*100%/);
     expect(rule(".app-shell")).toMatch(/padding-top:\s*env\(safe-area-inset-top\)/);
+    expect(rule(".app-shell")).toMatch(/background:\s*var\(--background\)/);
+  });
+
+  it("gives the icon navigation deliberate mobile targets and an active rule", () => {
+    expect(rule(".bottom-nav-item,\n.bottom-nav-add")).toMatch(/min-height:\s*3rem/);
+    expect(styles).toMatch(/\.bottom-nav-item\.is-active::before\s*\{[\s\S]*height:\s*1px/);
+    expect(rule(".bottom-nav-symbol")).toMatch(/height:\s*1\.25rem/);
+    expect(rule(".bottom-nav-add .bottom-nav-symbol")).toMatch(/border-radius:\s*9999px/);
+  });
+
+  it("defines bounded reveals and completely removes them for reduced motion", () => {
+    expect(styles).toContain("@keyframes screen-reveal");
+    expect(styles).toMatch(/@media\s*\(prefers-reduced-motion:\s*reduce\)[\s\S]*animation:\s*none\s*!important/);
+    expect(styles).toMatch(/@media\s*\(prefers-reduced-motion:\s*reduce\)[\s\S]*transform:\s*none\s*!important/);
   });
 
   it("wraps long values and keeps the bottom navigation labels on one line", () => {

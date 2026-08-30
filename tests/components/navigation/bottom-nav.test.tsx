@@ -9,8 +9,11 @@ describe("BottomNav", () => {
     render(<BottomNav />);
 
     expect(screen.getByRole("navigation", { name: "Primary navigation" })).not.toBeNull();
+    expect(screen.getAllByTestId("nav-symbol")).toHaveLength(5);
     for (const name of ["Home", "Transactions", "Goals", "More"]) {
-      expect(screen.getByRole("link", { name })).not.toBeNull();
+      const link = screen.getByRole("link", { name });
+      expect(link).not.toBeNull();
+      expect(link.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
     }
     expect(screen.getByRole("link", { name: "Add transaction" }).getAttribute("href")).toBe("/add");
   });
@@ -19,5 +22,6 @@ describe("BottomNav", () => {
     render(<BottomNav />);
 
     expect(screen.getByRole("link", { name: "Goals" }).getAttribute("aria-current")).toBe("page");
+    expect(screen.getByRole("link", { name: "Goals" }).className).toContain("is-active");
   });
 });
