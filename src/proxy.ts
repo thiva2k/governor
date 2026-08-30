@@ -5,5 +5,5 @@ import { auth } from "../auth";
 export const proxy = auth;
 
 export const config = {
-  matcher: ["/((?!api/auth(?:/|$)|signin(?:/|$)|_next/|.*\\.(?:avif|css|gif|ico|jpe?g|js|map|png|svg|txt|webmanifest|woff2?)$).*)"],
+  matcher: ["/((?!api/auth(?:/|$)|signin(?:/|$)|icon(?:/|$)|_next/|.*\\.(?:avif|css|gif|ico|jpe?g|js|map|png|svg|txt|webmanifest|woff2?)$).*)"],
 };

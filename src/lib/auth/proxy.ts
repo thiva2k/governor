@@ -7,6 +7,7 @@ export function isPublicPath(pathname: string): boolean {
     pathname === "/api/auth" ||
     pathname.startsWith("/api/auth/") ||
     pathname === "/signin" ||
+    pathname === "/icon" ||
     pathname.startsWith("/_next/") ||
     publicAsset.test(pathname)
   );
