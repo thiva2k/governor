@@ -7,6 +7,11 @@
   background: var(--background);
 }
 
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
 * {
   box-sizing: border-box;
 }
@@ -20,6 +25,7 @@ body {
 
 .app-shell {
   padding-bottom: calc(5.5rem + env(safe-area-inset-bottom));
+  padding-top: env(safe-area-inset-top);
 }
 
 .app-shell-content {
@@ -50,7 +56,11 @@ body {
   font-weight: 700;
   justify-content: center;
   min-height: 2.75rem;
+  min-width: 0;
+  overflow: hidden;
   text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .bottom-nav-item.is-active {
@@ -249,6 +259,23 @@ fieldset:disabled {
   justify-content: space-between;
 }
 
+.section-heading > *,
+.budget-card-heading,
+.budget-row > p,
+.fact-grid strong,
+.money-inline,
+.transaction-list data,
+.account-list data,
+.transaction-list li > div,
+.recurring-list li > div,
+.account-list li > div,
+.compact-list span,
+.action-list span,
+.action-list small {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .section-heading a,
 .section-panel a:not(.primary-action),
 .fact-grid a {
@@ -415,6 +442,40 @@ button:not(.install-action):not(.install-dismiss) {
   padding: 0.375rem;
   text-align: center;
   text-decoration: none;
+}
+
+.entry-form,
+.compact-form,
+.inline-form {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.form-grid {
+  display: grid;
+  gap: 0.75rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+label:has(> input[type="radio"]),
+label:has(> input[type="checkbox"]) {
+  align-items: center;
+  display: flex;
+  font-weight: 600;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+}
+
+input[type="radio"],
+input[type="checkbox"] {
+  accent-color: var(--primary);
+  flex: 0 0 auto;
+  height: 1.25rem;
+  margin: 0;
+  min-height: 1.25rem;
+  padding: 0;
+  width: 1.25rem;
 }
 
 .goal-progress {
@@ -604,7 +665,7 @@ label {
   gap: 0.375rem;
 }
 
-input,
+input:not([type="radio"]):not([type="checkbox"]),
 select,
 textarea {
   background: var(--input);
@@ -612,7 +673,9 @@ textarea {
   border-radius: var(--radius-sm);
   color: var(--card-foreground);
   min-height: 2.75rem;
+  min-width: 0;
   padding: 0.625rem 0.75rem;
+  width: 100%;
 }
 
 textarea {
@@ -641,6 +704,30 @@ textarea {
   .screen-stack:has(.safe-hero) > .page-heading,
   .screen-stack:has(.safe-hero) > .fact-notice,
   .screen-stack:has(.safe-hero) > .primary-action { grid-column: span 2; }
+}
+
+@media (max-width: 28rem) {
+  .fact-grid,
+  .checkin-facts,
+  .review-totals {
+    grid-template-columns: 1fr;
+  }
+
+  .budget-row {
+    grid-template-columns: 1fr;
+  }
+
+  .form-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .budget-amount {
+    text-align: left;
+  }
+
+  .budget-options {
+    grid-template-columns: 1fr;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

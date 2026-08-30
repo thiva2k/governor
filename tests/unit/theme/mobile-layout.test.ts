@@ -1,0 +1,41 @@
+import fs from "node:fs";
+import { describe, expect, it } from "vitest";
+
+const styles = fs.readFileSync("src/app/globals.css", "utf8");
+
+function rule(selector: string): string {
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return styles.match(new RegExp(`${escaped}\\s*\\{([\\s\\S]*?)\\}`))?.[1] ?? "";
+}
+
+describe("mobile layout safeguards", () => {
+  it("keeps iOS text at the intended scale and protects the standalone top safe area", () => {
+    expect(styles).toMatch(/-webkit-text-size-adjust:\s*100%/);
+    expect(rule(".app-shell")).toMatch(/padding-top:\s*env\(safe-area-inset-top\)/);
+  });
+
+  it("wraps long values and keeps the bottom navigation labels on one line", () => {
+    expect(styles).toMatch(/overflow-wrap:\s*anywhere/);
+    for (const selector of [".budget-row > p", ".fact-grid strong", ".money-inline", ".transaction-list data", ".account-list data"]) {
+      expect(styles).toContain(`${selector},`);
+    }
+    expect(styles).toMatch(/\.budget-row\s*>\s*p,[\s\S]*min-width:\s*0[\s\S]*overflow-wrap:\s*anywhere/);
+    expect(styles).toMatch(/\.bottom-nav-item,\s*\.bottom-nav-add\s*\{[\s\S]*white-space:\s*nowrap/);
+    expect(styles).toMatch(/\.bottom-nav-item,\s*\.bottom-nav-add\s*\{[\s\S]*text-overflow:\s*ellipsis/);
+  });
+
+  it("collapses dense two-column content at narrow phone widths", () => {
+    const narrowPhone = styles.match(/@media\s*\(max-width:\s*28rem\)\s*\{([\s\S]*?)\n\}/)?.[1] ?? "";
+    expect(narrowPhone).toMatch(/\.fact-grid,/);
+    expect(narrowPhone).toMatch(/grid-template-columns:\s*1fr/);
+    expect(narrowPhone).toMatch(/\.form-grid\s*\{[\s\S]*grid-template-columns:\s*1fr/);
+    expect(narrowPhone).toMatch(/\.budget-row\s*\{[\s\S]*grid-template-columns:\s*1fr/);
+  });
+
+  it("gives forms and choice controls mobile-sized spacing", () => {
+    expect(styles).toMatch(/\.entry-form,\s*\.compact-form,\s*\.inline-form\s*\{[\s\S]*display:\s*grid/);
+    expect(styles).toMatch(/input:not\(\[type="radio"\]\):not\(\[type="checkbox"\]\),\s*select,\s*textarea\s*\{[\s\S]*min-width:\s*0[\s\S]*width:\s*100%/);
+    expect(styles).toMatch(/input\[type="radio"\],\s*input\[type="checkbox"\]\s*\{[\s\S]*min-height:\s*1\.25rem/);
+    expect(styles).toMatch(/input\[type="radio"\],\s*input\[type="checkbox"\]\s*\{[\s\S]*padding:\s*0/);
+  });
+});
