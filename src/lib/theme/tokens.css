@@ -1,58 +1,45 @@
 :root {
-  --background: #f8fafc;
-  --foreground: #0f172a;
-  --card: #ffffff;
-  --card-foreground: #0f172a;
-  --muted: #e2e8f0;
-  --muted-foreground: #475569;
-  --border: #cbd5e1;
-  --primary: #075985;
-  --primary-foreground: #ffffff;
-  --destructive: #dc2626;
-  --hero: #0b1f3a;
-  --hero-border: #163b61;
-  --hero-foreground: #f8fafc;
-  --link: #0b6174;
-  --focus: #0891b2;
-  --notice: #fff7e6;
-  --notice-border: #d97706;
-  --notice-foreground: #78350f;
-  --input: #ffffff;
-  --input-border: #9fb2bd;
-  --priority: #0b6174;
-  --attention: #9a3412;
-  --skeleton: #dce7eb;
+  color-scheme: dark;
 
-  --radius-lg: 1rem;
-  --radius-md: 0.75rem;
-  --radius-sm: 0.5rem;
-}
+  --background: #000000;
+  --foreground: #ffffff;
+  --card: #000000;
+  --card-foreground: #ffffff;
+  --surface-raised: #0a0a0a;
+  --surface-strong: #ffffff;
+  --surface-strong-foreground: #000000;
+  --muted: #1a1a1a;
+  --muted-foreground: #a3a3a3;
+  --quiet-foreground: #737373;
+  --border: #2f2f2f;
+  --border-strong: #ffffff;
+  --primary: #ffffff;
+  --primary-foreground: #000000;
+  --hero: #000000;
+  --hero-border: #ffffff;
+  --hero-foreground: #ffffff;
+  --link: #ffffff;
+  --focus: #ffffff;
+  --notice: #ffffff;
+  --notice-border: #ffffff;
+  --notice-foreground: #000000;
+  --input: #0d0d0d;
+  --input-border: #2f2f2f;
+  --priority: #ffffff;
+  --attention: #ffffff;
+  --skeleton: #1a1a1a;
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    color-scheme: dark;
-    --background: #0f172a;
-    --foreground: #e2e8f0;
-    --card: #172033;
-    --card-foreground: #f8fafc;
-    --muted: #334155;
-    --muted-foreground: #cbd5e1;
-    --border: #475569;
-    --primary: #22d3ee;
-    --primary-foreground: #082f49;
-    --destructive: #fb7185;
-    --hero: #082f49;
-    --hero-border: #155e75;
-    --hero-foreground: #ecfeff;
-    --link: #67e8f9;
-    --focus: #67e8f9;
-    --notice: #422006;
-    --notice-border: #f59e0b;
-    --notice-foreground: #fef3c7;
-    --input: #111827;
-    --input-border: #64748b;
-    --priority: #67e8f9;
-    --attention: #fdba74;
-    --skeleton: #334155;
-  }
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Helvetica Neue", Arial, sans-serif;
+  --font-mono: "SFMono-Regular", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+
+  --radius-surface: 0;
+  --radius-control: 2px;
+  --radius-lg: 2px;
+  --radius-md: 2px;
+  --radius-sm: 2px;
+
+  --motion-fast: 180ms;
+  --motion-standard: 320ms;
+  --motion-progress: 600ms;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 }

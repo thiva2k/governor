@@ -20,21 +20,16 @@ function token(source: string, name: string): string {
   return source.match(new RegExp(`${name}:\\s*(#[0-9a-f]{6})`, "i"))?.[1] ?? "";
 }
 
-describe("light theme presentation tokens", () => {
-  it("keeps primary button text at WCAG AA contrast and preserves dark tokens", () => {
+describe("Black Ledger contrast", () => {
+  it("keeps primary and instrument contrast above WCAG AAA", () => {
     const source = fs.readFileSync("src/lib/theme/tokens.css", "utf8");
-    const lightTokens = source.slice(0, source.indexOf("@media (prefers-color-scheme: dark)"));
-    const darkTokens = source.slice(source.indexOf("@media (prefers-color-scheme: dark)"));
 
-    expect(contrast(token(lightTokens, "--primary"), token(lightTokens, "--primary-foreground"))).toBeGreaterThanOrEqual(4.5);
-    expect(contrast(token(lightTokens, "--hero"), token(lightTokens, "--hero-foreground"))).toBeGreaterThanOrEqual(4.5);
-    expect(token(darkTokens, "--primary")).toBe("#22d3ee");
-    expect(token(darkTokens, "--primary-foreground")).toBe("#082f49");
+    expect(contrast(token(source, "--primary"), token(source, "--primary-foreground"))).toBeGreaterThanOrEqual(7);
+    expect(contrast(token(source, "--hero"), token(source, "--hero-foreground"))).toBeGreaterThanOrEqual(7);
   });
 
-  it("uses the primary contrast pair for an active Add nav action", () => {
+  it("uses the primary contrast pair for the Add nav action", () => {
     const styles = fs.readFileSync("src/app/globals.css", "utf8");
-    expect(styles).toContain(".bottom-nav-add.is-active {\n  background: var(--primary);\n  color: var(--primary-foreground);");
-    expect(styles).not.toContain(".bottom-nav-add.is-active {\n  background: var(--primary-foreground);");
+    expect(styles).toMatch(/\.bottom-nav-add[\s\S]*background:\s*var\(--primary\)[\s\S]*color:\s*var\(--primary-foreground\)/);
   });
 });

@@ -560,7 +560,7 @@ input[type="checkbox"] {
 
 .priority-row {
   border-color: var(--priority);
-  box-shadow: inset 3px 0 var(--priority);
+  border-inline-start: 3px double var(--priority);
 }
 
 .priority-label,
