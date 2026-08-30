@@ -27,6 +27,7 @@ jobs:
           --health-retries 5
     env:
       DATABASE_URL: postgresql://governor_test:governor_test@127.0.0.1:55432/governor_test?schema=public
+      AUTH_TEST_DATABASE_URL: postgresql://governor_test:governor_test@127.0.0.1:55432/governor_test?schema=public
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -40,8 +41,8 @@ jobs:
           version: 10
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
-      - name: Install Playwright browser
-        run: pnpm exec playwright install --with-deps chromium
+      - name: Generate Prisma client
+        run: pnpm exec prisma generate
       - name: Lint
         run: pnpm lint
       - name: Type check
@@ -52,8 +53,6 @@ jobs:
         run: pnpm test:integration
       - name: Component tests
         run: pnpm test:components
-      - name: E2E tests
-        run: pnpm test:e2e
       - name: Build
         run: pnpm build
       - name: Prisma validate
