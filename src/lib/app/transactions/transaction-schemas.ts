@@ -65,6 +65,4 @@ export const reversalInputSchema = z.object({
   }).strict(),
 }).strict();
 
-export type CreateTransactionInput = z.output<typeof createTransactionInputSchema>;
-export type TransactionTransitionInput = z.output<typeof transactionTransitionInputSchema>;
 export type ReversalInput = z.output<typeof reversalInputSchema>;

@@ -1,8 +1,6 @@
 import { z } from "zod";
 
 export type ImportBatchState = "CREATED" | "PARSED" | "REVIEWING" | "COMMITTED" | "FAILED";
-export type ImportRowState = "PARSED" | "PENDING_RECONCILIATION" | "CONFLICT" | "USER_LOCKED" | "IMPORTED" | "SKIPPED";
-export type ImportConflictDecision = "skip" | "replace" | "keep_existing" | "merge_metadata";
 
 const uuid = z.uuid();
 const version = z.number().int().nonnegative();

@@ -67,16 +67,6 @@ export function assertOwnerMatch(resourceOwnerId: string, sessionOwnerId: Sessio
   }
 }
 
-export function assertVersionMatch(count: number, failureMessage: string): void {
-  if (count !== 1) {
-    throwPolicyError(
-      createPolicyFailure(409, "VERSION_MISMATCH", failureMessage, {
-        count: String(count),
-      }),
-    );
-  }
-}
-
 export function isSessionOwner(value: unknown): value is SessionOwner {
   return typeof value === "string" && uuidPattern.test(value);
 }
