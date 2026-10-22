@@ -5,8 +5,6 @@ const requiredFiles = [
   "tsconfig.json",
   "next.config.mjs",
   "eslint.config.mjs",
-  "postcss.config.mjs",
-  "tailwind.config.ts",
   "prisma.config.ts",
   "prisma/schema.prisma",
   "src/app/layout.tsx",
@@ -63,7 +61,15 @@ describe("Task 01 foundation scaffold", () => {
     expect(tsconfig.compilerOptions.strict).toBe(true);
     expect(tsconfig.compilerOptions.baseUrl).toBeUndefined();
     expect(tsconfig.compilerOptions.ignoreDeprecations).toBeUndefined();
-    expect(globalsCss).toContain('@import "tailwindcss";');
+    expect(globalsCss).not.toContain("tailwindcss");
+    expect(globalsCss).toContain(".app-main");
+    expect(fs.existsSync("tailwind.config.ts")).toBe(false);
+    expect(fs.existsSync("postcss.config.mjs")).toBe(false);
+    expect(packageJson.devDependencies.tailwindcss).toBeUndefined();
+    expect(packageJson.devDependencies["@tailwindcss/postcss"]).toBeUndefined();
+    expect(packageJson.devDependencies.postcss).toBeUndefined();
+    expect(packageJson.devDependencies.autoprefixer).toBeUndefined();
+    expect(fs.readFileSync("src/app/(app)/layout.tsx", "utf8")).toContain('className="screen-reveal app-main"');
     expect(nextConfig).toContain("useTypeScriptCli: false");
     expect(vitestConfig).toContain('"tests/bootstrap/**/*.test.ts"');
     expect(vitestConfig).toContain('"tests/unit/**/*.test.ts"');

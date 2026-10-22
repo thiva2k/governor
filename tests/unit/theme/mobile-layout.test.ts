@@ -10,6 +10,19 @@ function rule(selector: string): string {
 }
 
 describe("mobile layout safeguards", () => {
+  it("centers the app main column with the former utility spacing", () => {
+    const main = rule(".app-main");
+    expect(main).toMatch(/display:\s*flex/);
+    expect(main).toMatch(/flex-direction:\s*column/);
+    expect(main).toMatch(/margin-inline:\s*auto/);
+    expect(main).toMatch(/max-width:\s*72rem/);
+    expect(main).toMatch(/min-height:\s*100%/);
+    expect(main).toMatch(/padding:\s*1\.5rem 1rem/);
+    expect(main).toMatch(/width:\s*100%/);
+    expect(styles).toMatch(/@media\s*\(min-width:\s*640px\)\s*\{[\s\S]*?\.app-main\s*\{[\s\S]*?padding-inline:\s*1\.5rem/);
+    expect(styles).toMatch(/@media\s*\(min-width:\s*1024px\)\s*\{[\s\S]*?\.app-main\s*\{[\s\S]*?padding-inline:\s*2rem/);
+  });
+
   it("keeps iOS text at the intended scale and protects the standalone top safe area", () => {
     expect(styles).toMatch(/-webkit-text-size-adjust:\s*100%/);
     expect(rule(".app-shell")).toMatch(/padding-top:\s*env\(safe-area-inset-top\)/);

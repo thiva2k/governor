@@ -5,7 +5,7 @@ export default function FinancialAppLayout({ children }: Readonly<{ children: Re
   return (
     <div className="app-shell">
       <div className="app-shell-content">
-        <main className="screen-reveal mx-auto flex min-h-full w-full max-w-6xl flex-col px-4 py-6 sm:px-6 lg:px-8">
+        <main className="screen-reveal app-main">
           {children}
         </main>
         <InstallBanner />
